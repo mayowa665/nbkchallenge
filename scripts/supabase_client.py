@@ -1,15 +1,12 @@
-"""Minimal Supabase REST (PostgREST) client for the GitHub Action.
+"""Minimal Supabase REST (PostgREST) client for the sync job.
 
-Uses the service key (a GitHub secret), which bypasses Row Level Security, to upsert
-fixtures and read every player's predictions. Plain `requests` — no SDK.
+Uses the service key (a GitHub secret), which bypasses Row Level Security. Plain
+`requests` — no SDK.
 
 Header note: the new-style keys (`sb_secret_…` / `sb_publishable_…`) must be sent in
 the `apikey` header ONLY — if they're also placed in `Authorization: Bearer`, the
 platform tries to parse them as a JWT and rejects the request (403). The legacy
 `eyJ…` JWT keys, on the other hand, DO need the Bearer header to convey the role.
-
-If SUPABASE_URL / SUPABASE_SERVICE_KEY are unset, fixtures upsert is a no-op and the
-predictions read returns [], so the pipeline still runs locally without Supabase.
 """
 
 import os
@@ -18,11 +15,11 @@ from typing import Any
 import requests
 
 
-def _config() -> tuple[str, str] | None:
+def _config() -> tuple[str, str]:
     url = os.getenv("SUPABASE_URL")
     key = os.getenv("SUPABASE_SERVICE_KEY")
     if not url or not key:
-        return None
+        raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_KEY must be set")
     return url.rstrip("/"), key
 
 
@@ -34,47 +31,38 @@ def _auth_headers(key: str) -> dict[str, str]:
     return headers
 
 
-def upsert_fixtures(fixtures: list[dict[str, Any]]) -> None:
-    """Write fixture id/teams/kickoff/score/status so the RPC can enforce the lock."""
-    cfg = _config()
-    if cfg is None or not fixtures:
+def _raise_for_status(response: requests.Response) -> None:
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"Supabase {response.request.method} {response.url} -> {response.status_code}: {response.text[:500]}"
+        )
+
+
+def select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+    url, key = _config()
+    response = requests.get(f"{url}/rest/v1/{table}", headers=_auth_headers(key), params=params, timeout=30)
+    _raise_for_status(response)
+    return response.json()
+
+
+def upsert(table: str, rows: list[dict[str, Any]], on_conflict: str) -> None:
+    """Insert or update rows. Only the columns present in the rows are written."""
+    if not rows:
         return
-    url, key = cfg
-    rows = [
-        {
-            "id": f["id"],
-            "home": f["home"],
-            "away": f["away"],
-            "kickoff_utc": f["kickoff_utc"],
-            "home_score": f.get("home_score"),
-            "away_score": f.get("away_score"),
-            "status": f.get("status", "SCHEDULED"),
-        }
-        for f in fixtures
-    ]
+    url, key = _config()
     headers = _auth_headers(key)
     headers["Content-Type"] = "application/json"
     headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
     response = requests.post(
-        f"{url}/rest/v1/fixtures?on_conflict=id",
-        headers=headers,
-        json=rows,
-        timeout=30,
+        f"{url}/rest/v1/{table}", headers=headers, params={"on_conflict": on_conflict}, json=rows, timeout=30
     )
-    response.raise_for_status()
+    _raise_for_status(response)
 
 
-def read_predictions() -> list[dict[str, Any]]:
-    """All predictions (service key bypasses RLS). [] if Supabase isn't configured."""
-    cfg = _config()
-    if cfg is None:
-        return []
-    url, key = cfg
-    response = requests.get(
-        f"{url}/rest/v1/predictions",
-        headers=_auth_headers(key),
-        params={"select": "player,fixture_id,home_pred,away_pred,updated_at"},
-        timeout=30,
-    )
-    response.raise_for_status()
-    return response.json()
+def patch(table: str, filters: dict[str, str], values: dict[str, Any]) -> None:
+    url, key = _config()
+    headers = _auth_headers(key)
+    headers["Content-Type"] = "application/json"
+    headers["Prefer"] = "return=minimal"
+    response = requests.patch(f"{url}/rest/v1/{table}", headers=headers, params=filters, json=values, timeout=30)
+    _raise_for_status(response)

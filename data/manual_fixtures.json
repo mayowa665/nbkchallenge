@@ -1,19 +1,76 @@
 {
-  "_README": "Manual fixtures / score corrections. The World Cup is fully covered by football-data, so you normally won't need this — but you can add an entry here to override a wrong score, or add a game the feed is missing.",
+  "_README": "Enter FA Cup and Carabao Cup ties involving the tracked clubs that kick off within the dates in competition.json. Premier League fixtures are automatic.",
   "_how_to": [
-    "To CORRECT a score: add an entry whose \"id\" is that game's football-data id — it overrides the feed.",
-    "To ADD a missing game: use a unique whole number id >= 9000000, set home/away display names, kickoff_utc, status, scores, competition and group_label."
+    "Before kickoff: enter the confirmed kickoff in UTC, set status to SCHEDULED and both scores to null.",
+    "Give the tracked club's 3-letter code in home_tla/away_tla (ARS, MUN, TOT, BRE); use null for clubs you don't know the code for.",
+    "After the game: update the same entry to FINISHED and fill in the 90-minute score (ignore extra time and penalties: a draw after 90 minutes is a draw).",
+    "Use a whole number id >= 9000000 that hasn't been used in any season. To correct a Premier League result, add an entry with its football-data id and just the fields to change."
   ],
   "_example": {
     "id": 9000001,
-    "competition": "World Cup",
-    "group_label": "Round of 16",
-    "home": "England",
-    "away": "France",
-    "kickoff_utc": "2026-07-04T19:00:00Z",
+    "competition": "FA Cup",
+    "group_label": "FA Cup - Third Round",
+    "home": "Home Club",
+    "away": "Away Club",
+    "home_tla": null,
+    "away_tla": "ARS",
+    "kickoff_utc": "2027-01-09T15:00:00Z",
     "status": "FINISHED",
     "home_score": 2,
     "away_score": 1
   },
-  "fixtures": []
+  "fixtures": [
+    {
+      "id": 9262701,
+      "competition": "FA Cup",
+      "group_label": "FA Cup - Third Round",
+      "home": "Bradford City",
+      "away": "Arsenal",
+      "home_tla": null,
+      "away_tla": "ARS",
+      "kickoff_utc": "2027-01-08T19:45:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 9262702,
+      "competition": "FA Cup",
+      "group_label": "FA Cup - Third Round",
+      "home": "Mansfield Town",
+      "away": "Spurs",
+      "home_tla": null,
+      "away_tla": "TOT",
+      "kickoff_utc": "2027-01-10T13:30:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 9262703,
+      "competition": "FA Cup",
+      "group_label": "FA Cup - Third Round",
+      "home": "Brentford",
+      "away": "Hull City",
+      "home_tla": "BRE",
+      "away_tla": "HUL",
+      "kickoff_utc": "2027-01-10T14:30:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 9262704,
+      "competition": "FA Cup",
+      "group_label": "FA Cup - Third Round",
+      "home": "Chelsea",
+      "away": "Man Utd",
+      "home_tla": "CHE",
+      "away_tla": "MUN",
+      "kickoff_utc": "2027-01-10T16:30:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    }
+  ]
 }

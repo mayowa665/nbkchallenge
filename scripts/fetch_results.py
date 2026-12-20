@@ -1,15 +1,14 @@
-"""Pull the tracked teams' fixtures from football-data.org.
+"""Pull fixtures from football-data.org.
 
-Competition code is read from data/competition.json (e.g. "WC" for the World Cup,
-"PL" for the Premier League). Teams are tracked by their `tla`. Knockout rounds get
-a stage label; group games get "Matchday N". Cup/extra games (or score corrections)
-can still be layered in via data/manual_fixtures.json (merged in build_state).
+Competition code is read from data/competition.json ("PL" for the Premier League).
+Teams are tracked by their `tla`. Cup ties aren't on the free tier, so they're
+entered by hand in data/manual_fixtures.json (merged in scripts/sync.py).
 """
 
 import json
 import os
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import datetime
+from typing import Any
 
 import requests
 
@@ -54,30 +53,39 @@ def _group_label(stage: Any, matchday: Any) -> str:
     return s.replace("_", " ").title() if s else "Fixtures"
 
 
-def fetch_fixtures(
-    competition_code: str,
-    competition_label: str,
-    tracked_tlas: list[str],
-    window_start: str,
-    window_end: str,
-) -> list[dict[str, Any]]:
-    """Fixtures involving a tracked team, inside the window. [] if no API key."""
+def fetch_competition_matches(competition_code: str) -> list[dict[str, Any]]:
+    """Every match in the competition's current season (raw football-data shape)."""
     token = os.getenv("FOOTBALL_DATA_API_KEY")
     if not token:
-        return []
-
+        raise RuntimeError("FOOTBALL_DATA_API_KEY is not set")
     response = requests.get(
         f"https://api.football-data.org/v4/competitions/{competition_code}/matches",
         headers={"X-Auth-Token": token},
         timeout=30,
     )
     response.raise_for_status()
+    return response.json().get("matches", [])
 
+
+_LIVE_OR_DONE = {"IN_PLAY", "PAUSED", "EXTRA_TIME", "PENALTY_SHOOTOUT", "FINISHED", "AWARDED"}
+
+
+def tracked_fixtures(
+    matches: list[dict[str, Any]],
+    competition_label: str,
+    tracked_tlas: list[str],
+    window_start: str,
+    window_end: str,
+) -> list[dict[str, Any]]:
+    """Matches involving a tracked club that kick off inside the window.
+
+    Scores are included while a match is live (for display); only FINISHED ones score.
+    """
     tracked = {t.upper() for t in tracked_tlas}
     start, end = _parse_iso(window_start), _parse_iso(window_end)
 
     fixtures = []
-    for match in response.json().get("matches", []):
+    for match in matches:
         home, away = match.get("homeTeam") or {}, match.get("awayTeam") or {}
         home_tla = (home.get("tla") or "").upper()
         away_tla = (away.get("tla") or "").upper()
@@ -95,6 +103,7 @@ def fetch_fixtures(
 
         status = match.get("status", "SCHEDULED")
         full_time = (match.get("score") or {}).get("fullTime") or {}
+        has_score = status in _LIVE_OR_DONE
         matchday = match.get("matchday")
         fixtures.append(
             {
@@ -104,28 +113,14 @@ def fetch_fixtures(
                 "group_label": _group_label(match.get("stage"), matchday),
                 "home": _display_name(home),
                 "away": _display_name(away),
+                "home_tla": home_tla or None,
+                "away_tla": away_tla or None,
                 "kickoff_utc": utc_date,
                 "status": status,
-                "home_score": full_time.get("home") if status == "FINISHED" else None,
-                "away_score": full_time.get("away") if status == "FINISHED" else None,
+                "home_score": full_time.get("home") if has_score else None,
+                "away_score": full_time.get("away") if has_score else None,
             }
         )
 
-    fixtures.sort(key=lambda f: f["kickoff_utc"])
+    fixtures.sort(key=lambda f: (f["kickoff_utc"], f["id"]))
     return fixtures
-
-
-def is_finished(fixture: dict[str, Any]) -> bool:
-    return (
-        fixture.get("status") == "FINISHED"
-        and fixture.get("home_score") is not None
-        and fixture.get("away_score") is not None
-    )
-
-
-def has_kicked_off(fixture: dict[str, Any], now: Optional[datetime] = None) -> bool:
-    now = now or datetime.now(timezone.utc)
-    try:
-        return now >= _parse_iso(fixture["kickoff_utc"])
-    except (KeyError, ValueError):
-        return False

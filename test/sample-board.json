@@ -1,0 +1,830 @@
+{
+  "server_time": "2026-12-20T15:50:00Z",
+  "synced_at": "2026-12-20T15:37:00Z",
+  "season": {
+    "name": "NBK Challenge",
+    "season_label": "2026/27",
+    "window_start": "2026-12-10T00:00:00Z",
+    "window_end": "2027-05-02T22:59:59Z",
+    "scoring": {
+      "exact": 3,
+      "result": 1,
+      "miss": 0
+    },
+    "tracked_tlas": [
+      "MUN",
+      "ARS",
+      "BRE",
+      "TOT"
+    ]
+  },
+  "players": [
+    {
+      "name": "Mayowa",
+      "has_pin": true,
+      "sort_order": 1
+    },
+    {
+      "name": "Harris (NBK)",
+      "has_pin": false,
+      "sort_order": 2
+    },
+    {
+      "name": "Con",
+      "has_pin": false,
+      "sort_order": 3
+    },
+    {
+      "name": "Sam",
+      "has_pin": true,
+      "sort_order": 4
+    }
+  ],
+  "gameweeks": [
+    {
+      "key": "PL-15",
+      "label": "Premier League · Matchweek 15",
+      "kind": "PL",
+      "pl_matchweek": 15,
+      "first_kickoff_utc": "2026-12-12T15:00:00Z",
+      "deadline_utc": "2026-12-11T17:00:00Z",
+      "last_submitters_override": [
+        "Harris (NBK)"
+      ]
+    },
+    {
+      "key": "PL-16",
+      "label": "Premier League · Matchweek 16",
+      "kind": "PL",
+      "pl_matchweek": 16,
+      "first_kickoff_utc": "2026-12-19T12:30:00Z",
+      "deadline_utc": "2026-12-18T17:00:00Z",
+      "last_submitters_override": [
+        "Mayowa"
+      ]
+    },
+    {
+      "key": "PL-17",
+      "label": "Premier League · Matchweek 17",
+      "kind": "PL",
+      "pl_matchweek": 17,
+      "first_kickoff_utc": "2026-12-26T15:00:00Z",
+      "deadline_utc": "2026-12-25T17:00:00Z",
+      "last_submitters_override": null
+    },
+    {
+      "key": "PL-18",
+      "label": "Premier League · Matchweek 18",
+      "kind": "PL",
+      "pl_matchweek": 18,
+      "first_kickoff_utc": "2026-12-29T19:30:00Z",
+      "deadline_utc": "2026-12-28T17:00:00Z",
+      "last_submitters_override": null
+    },
+    {
+      "key": "PL-19",
+      "label": "Premier League · Matchweek 19",
+      "kind": "PL",
+      "pl_matchweek": 19,
+      "first_kickoff_utc": "2027-01-02T12:30:00Z",
+      "deadline_utc": "2027-01-01T17:00:00Z",
+      "last_submitters_override": null
+    },
+    {
+      "key": "PL-20",
+      "label": "Premier League · Matchweek 20",
+      "kind": "PL",
+      "pl_matchweek": 20,
+      "first_kickoff_utc": "2027-01-05T19:30:00Z",
+      "deadline_utc": "2027-01-04T17:00:00Z",
+      "last_submitters_override": null
+    },
+    {
+      "key": "CUP-2027-01-09",
+      "label": "FA Cup · Third Round",
+      "kind": "CUP",
+      "pl_matchweek": null,
+      "first_kickoff_utc": "2027-01-08T19:45:00Z",
+      "deadline_utc": "2027-01-07T17:00:00Z",
+      "last_submitters_override": null
+    }
+  ],
+  "fixtures": [
+    {
+      "id": 700001,
+      "gameweek_key": "PL-15",
+      "competition": "Premier League",
+      "group_label": "Matchweek 15",
+      "home": "Fulham",
+      "away": "Brentford",
+      "home_tla": "FUL",
+      "away_tla": "BRE",
+      "kickoff_utc": "2026-12-12T15:00:00Z",
+      "lock_utc": "2026-12-11T17:00:00Z",
+      "status": "FINISHED",
+      "home_score": 0,
+      "away_score": 2
+    },
+    {
+      "id": 700002,
+      "gameweek_key": "PL-15",
+      "competition": "Premier League",
+      "group_label": "Matchweek 15",
+      "home": "Arsenal",
+      "away": "Bournemouth",
+      "home_tla": "ARS",
+      "away_tla": "BOU",
+      "kickoff_utc": "2026-12-13T14:00:00Z",
+      "lock_utc": "2026-12-11T17:00:00Z",
+      "status": "FINISHED",
+      "home_score": 4,
+      "away_score": 1
+    },
+    {
+      "id": 700003,
+      "gameweek_key": "PL-15",
+      "competition": "Premier League",
+      "group_label": "Matchweek 15",
+      "home": "Crystal Palace",
+      "away": "Man Utd",
+      "home_tla": "CRY",
+      "away_tla": "MUN",
+      "kickoff_utc": "2026-12-13T19:00:00Z",
+      "lock_utc": "2026-12-11T17:00:00Z",
+      "status": "FINISHED",
+      "home_score": 2,
+      "away_score": 1
+    },
+    {
+      "id": 700004,
+      "gameweek_key": "PL-15",
+      "competition": "Premier League",
+      "group_label": "Matchweek 15",
+      "home": "Hull",
+      "away": "Spurs",
+      "home_tla": "HUL",
+      "away_tla": "TOT",
+      "kickoff_utc": "2026-12-14T20:00:00Z",
+      "lock_utc": "2026-12-11T17:00:00Z",
+      "status": "FINISHED",
+      "home_score": 2,
+      "away_score": 0
+    },
+    {
+      "id": 700005,
+      "gameweek_key": "PL-16",
+      "competition": "Premier League",
+      "group_label": "Matchweek 16",
+      "home": "Brentford",
+      "away": "Newcastle",
+      "home_tla": "BRE",
+      "away_tla": "NEW",
+      "kickoff_utc": "2026-12-19T12:30:00Z",
+      "lock_utc": "2026-12-18T17:00:00Z",
+      "status": "FINISHED",
+      "home_score": 1,
+      "away_score": 4
+    },
+    {
+      "id": 700006,
+      "gameweek_key": "PL-16",
+      "competition": "Premier League",
+      "group_label": "Matchweek 16",
+      "home": "Liverpool",
+      "away": "Spurs",
+      "home_tla": "LIV",
+      "away_tla": "TOT",
+      "kickoff_utc": "2026-12-19T17:30:00Z",
+      "lock_utc": "2026-12-18T17:00:00Z",
+      "status": "FINISHED",
+      "home_score": 2,
+      "away_score": 1
+    },
+    {
+      "id": 700007,
+      "gameweek_key": "PL-16",
+      "competition": "Premier League",
+      "group_label": "Matchweek 16",
+      "home": "Arsenal",
+      "away": "Man Utd",
+      "home_tla": "ARS",
+      "away_tla": "MUN",
+      "kickoff_utc": "2026-12-20T16:30:00Z",
+      "lock_utc": "2026-12-18T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700008,
+      "gameweek_key": "PL-17",
+      "competition": "Premier League",
+      "group_label": "Matchweek 17",
+      "home": "Ipswich",
+      "away": "Brentford",
+      "home_tla": "IPS",
+      "away_tla": "BRE",
+      "kickoff_utc": "2026-12-26T15:00:00Z",
+      "lock_utc": "2026-12-25T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700009,
+      "gameweek_key": "PL-17",
+      "competition": "Premier League",
+      "group_label": "Matchweek 17",
+      "home": "Spurs",
+      "away": "Bournemouth",
+      "home_tla": "TOT",
+      "away_tla": "BOU",
+      "kickoff_utc": "2026-12-26T15:00:00Z",
+      "lock_utc": "2026-12-25T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700010,
+      "gameweek_key": "PL-17",
+      "competition": "Premier League",
+      "group_label": "Matchweek 17",
+      "home": "Man Utd",
+      "away": "Forest",
+      "home_tla": "MUN",
+      "away_tla": "NOT",
+      "kickoff_utc": "2026-12-27T16:30:00Z",
+      "lock_utc": "2026-12-25T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700011,
+      "gameweek_key": "PL-17",
+      "competition": "Premier League",
+      "group_label": "Matchweek 17",
+      "home": "Crystal Palace",
+      "away": "Arsenal",
+      "home_tla": "CRY",
+      "away_tla": "ARS",
+      "kickoff_utc": "2026-12-27T19:00:00Z",
+      "lock_utc": "2026-12-25T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700012,
+      "gameweek_key": "PL-18",
+      "competition": "Premier League",
+      "group_label": "Matchweek 18",
+      "home": "Spurs",
+      "away": "Brighton",
+      "home_tla": "TOT",
+      "away_tla": "BHA",
+      "kickoff_utc": "2026-12-29T19:30:00Z",
+      "lock_utc": "2026-12-28T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700013,
+      "gameweek_key": "PL-18",
+      "competition": "Premier League",
+      "group_label": "Matchweek 18",
+      "home": "Coventry",
+      "away": "Brentford",
+      "home_tla": "COV",
+      "away_tla": "BRE",
+      "kickoff_utc": "2026-12-30T19:30:00Z",
+      "lock_utc": "2026-12-28T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700014,
+      "gameweek_key": "PL-18",
+      "competition": "Premier League",
+      "group_label": "Matchweek 18",
+      "home": "Fulham",
+      "away": "Arsenal",
+      "home_tla": "FUL",
+      "away_tla": "ARS",
+      "kickoff_utc": "2026-12-30T19:30:00Z",
+      "lock_utc": "2026-12-28T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700015,
+      "gameweek_key": "PL-18",
+      "competition": "Premier League",
+      "group_label": "Matchweek 18",
+      "home": "Man Utd",
+      "away": "Sunderland",
+      "home_tla": "MUN",
+      "away_tla": "SUN",
+      "kickoff_utc": "2026-12-30T19:30:00Z",
+      "lock_utc": "2026-12-28T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700016,
+      "gameweek_key": "PL-19",
+      "competition": "Premier League",
+      "group_label": "Matchweek 19",
+      "home": "Brighton",
+      "away": "Man Utd",
+      "home_tla": "BHA",
+      "away_tla": "MUN",
+      "kickoff_utc": "2027-01-02T12:30:00Z",
+      "lock_utc": "2027-01-01T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700017,
+      "gameweek_key": "PL-19",
+      "competition": "Premier League",
+      "group_label": "Matchweek 19",
+      "home": "Arsenal",
+      "away": "Ipswich",
+      "home_tla": "ARS",
+      "away_tla": "IPS",
+      "kickoff_utc": "2027-01-02T15:00:00Z",
+      "lock_utc": "2027-01-01T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700018,
+      "gameweek_key": "PL-19",
+      "competition": "Premier League",
+      "group_label": "Matchweek 19",
+      "home": "Brentford",
+      "away": "Crystal Palace",
+      "home_tla": "BRE",
+      "away_tla": "CRY",
+      "kickoff_utc": "2027-01-02T15:00:00Z",
+      "lock_utc": "2027-01-01T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700019,
+      "gameweek_key": "PL-19",
+      "competition": "Premier League",
+      "group_label": "Matchweek 19",
+      "home": "Man City",
+      "away": "Spurs",
+      "home_tla": "MCI",
+      "away_tla": "TOT",
+      "kickoff_utc": "2027-01-03T16:30:00Z",
+      "lock_utc": "2027-01-01T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700020,
+      "gameweek_key": "PL-20",
+      "competition": "Premier League",
+      "group_label": "Matchweek 20",
+      "home": "Arsenal",
+      "away": "Brentford",
+      "home_tla": "ARS",
+      "away_tla": "BRE",
+      "kickoff_utc": "2027-01-05T19:30:00Z",
+      "lock_utc": "2027-01-04T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700021,
+      "gameweek_key": "PL-20",
+      "competition": "Premier League",
+      "group_label": "Matchweek 20",
+      "home": "Fulham",
+      "away": "Spurs",
+      "home_tla": "FUL",
+      "away_tla": "TOT",
+      "kickoff_utc": "2027-01-06T19:30:00Z",
+      "lock_utc": "2027-01-04T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700022,
+      "gameweek_key": "PL-20",
+      "competition": "Premier League",
+      "group_label": "Matchweek 20",
+      "home": "Man Utd",
+      "away": "Newcastle",
+      "home_tla": "MUN",
+      "away_tla": "NEW",
+      "kickoff_utc": "2027-01-07T20:00:00Z",
+      "lock_utc": "2027-01-04T17:00:00Z",
+      "status": "TIMED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700023,
+      "gameweek_key": "CUP-2027-01-09",
+      "competition": "FA Cup",
+      "group_label": "FA Cup · Third Round",
+      "home": "Bradford City",
+      "away": "Arsenal",
+      "home_tla": "BRA",
+      "away_tla": "ARS",
+      "kickoff_utc": "2027-01-08T19:45:00Z",
+      "lock_utc": "2027-01-07T17:00:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700024,
+      "gameweek_key": "CUP-2027-01-09",
+      "competition": "FA Cup",
+      "group_label": "FA Cup · Third Round",
+      "home": "Mansfield Town",
+      "away": "Spurs",
+      "home_tla": "MAN",
+      "away_tla": "TOT",
+      "kickoff_utc": "2027-01-10T13:30:00Z",
+      "lock_utc": "2027-01-07T17:00:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700025,
+      "gameweek_key": "CUP-2027-01-09",
+      "competition": "FA Cup",
+      "group_label": "FA Cup · Third Round",
+      "home": "Brentford",
+      "away": "Hull City",
+      "home_tla": "BRE",
+      "away_tla": "HUL",
+      "kickoff_utc": "2027-01-10T14:30:00Z",
+      "lock_utc": "2027-01-07T17:00:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    },
+    {
+      "id": 700026,
+      "gameweek_key": "CUP-2027-01-09",
+      "competition": "FA Cup",
+      "group_label": "FA Cup · Third Round",
+      "home": "Chelsea",
+      "away": "Man Utd",
+      "home_tla": "CHE",
+      "away_tla": "MUN",
+      "kickoff_utc": "2027-01-10T16:30:00Z",
+      "lock_utc": "2027-01-07T17:00:00Z",
+      "status": "SCHEDULED",
+      "home_score": null,
+      "away_score": null
+    }
+  ],
+  "submissions": [
+    {
+      "player": "Mayowa",
+      "gameweek_key": "PL-15",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Harris (NBK)",
+      "gameweek_key": "PL-15",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Con",
+      "gameweek_key": "PL-15",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Sam",
+      "gameweek_key": "PL-15",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Mayowa",
+      "gameweek_key": "PL-16",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Harris (NBK)",
+      "gameweek_key": "PL-16",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Con",
+      "gameweek_key": "PL-16",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Sam",
+      "gameweek_key": "PL-16",
+      "confirmed": true,
+      "submitted_at": null,
+      "has_draft": false
+    },
+    {
+      "player": "Sam",
+      "gameweek_key": "PL-17",
+      "confirmed": true,
+      "submitted_at": "2026-12-20T10:12:00Z",
+      "has_draft": false
+    },
+    {
+      "player": "Con",
+      "gameweek_key": "PL-17",
+      "confirmed": false,
+      "submitted_at": null,
+      "has_draft": true
+    }
+  ],
+  "picks": [
+    {
+      "player": "Mayowa",
+      "fixture_id": 700001,
+      "home_pred": 1,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700001,
+      "home_pred": 2,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700001,
+      "home_pred": 1,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700001,
+      "home_pred": 1,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Mayowa",
+      "fixture_id": 700002,
+      "home_pred": 2,
+      "away_pred": 0,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700002,
+      "home_pred": 2,
+      "away_pred": 0,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700002,
+      "home_pred": 3,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700002,
+      "home_pred": 2,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Mayowa",
+      "fixture_id": 700003,
+      "home_pred": 1,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700003,
+      "home_pred": 1,
+      "away_pred": 3,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700003,
+      "home_pred": 0,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700003,
+      "home_pred": 0,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Mayowa",
+      "fixture_id": 700004,
+      "home_pred": 2,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700004,
+      "home_pred": 1,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700004,
+      "home_pred": 1,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700004,
+      "home_pred": 1,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Mayowa",
+      "fixture_id": 700005,
+      "home_pred": 2,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700005,
+      "home_pred": 1,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700005,
+      "home_pred": 2,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700005,
+      "home_pred": 2,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Mayowa",
+      "fixture_id": 700006,
+      "home_pred": 1,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700006,
+      "home_pred": 0,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700006,
+      "home_pred": 3,
+      "away_pred": 1,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700006,
+      "home_pred": 2,
+      "away_pred": 0,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Mayowa",
+      "fixture_id": 700007,
+      "home_pred": 3,
+      "away_pred": 0,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Harris (NBK)",
+      "fixture_id": 700007,
+      "home_pred": 2,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Con",
+      "fixture_id": 700007,
+      "home_pred": 8,
+      "away_pred": 2,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    },
+    {
+      "player": "Sam",
+      "fixture_id": 700007,
+      "home_pred": 2,
+      "away_pred": 0,
+      "kind": "confirmed",
+      "reason": null,
+      "updated_at": null
+    }
+  ]
+}

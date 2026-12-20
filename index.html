@@ -1,52 +1,202 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NBK League — Premier League Score Predictor</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NBK Challenge · Premier League score predictor</title>
+  <meta name="description" content="NBK Challenge: Premier League score predictions. Lowest total is NBK (Negative Ball Knowledge).">
+  <meta name="application-name" content="NBK Challenge">
+  <meta name="apple-mobile-web-app-title" content="NBK Challenge">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <meta property="og:title" content="NBK Challenge">
+  <meta property="og:description" content="Premier League score predictions. Lowest total is NBK.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#2B1D63">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="wrapper">
-    <header>
-      <div class="eyebrow">Don't finish last</div>
-      <h1>NBK <span>League</span></h1>
-      <div class="meta" id="meta"><span>World Cup 2026</span><span>Score Predictor</span></div>
-    </header>
+  <a class="skip" href="#tabs">Skip to content</a>
 
-    <section class="progress" aria-live="polite">
-      <div class="progress-ends">
-        <span id="startDate">—</span>
-        <span id="endDate">—</span>
+  <header class="masthead">
+    <div class="masthead-in">
+      <p class="kicker"><span id="season-comp">Premier League 2026/27</span> <span aria-hidden="true">·</span> Score predictor</p>
+      <h1 class="brand"><span class="brand-badge">NBK</span> <span class="brand-word">Challenge</span></h1>
+      <p class="tagline">Negative Ball Knowledge. Don't finish last.</p>
+    </div>
+  </header>
+
+  <main id="main" class="layout">
+    <section id="strip" class="strip" aria-label="Current gameweek">
+      <p class="placeholder" aria-busy="true">Loading…</p>
+    </section>
+
+    <div id="load-error"></div>
+
+    <div class="tabs-bar" id="tabs">
+      <div class="tabs-frame">
+      <div class="tabs" role="tablist" aria-label="Sections">
+        <button type="button" role="tab" id="tab-table" data-tab="table" aria-controls="panel-table" aria-selected="true">Table</button>
+        <button type="button" role="tab" id="tab-predict" data-tab="predict" aria-controls="panel-predict" aria-selected="false" tabindex="-1">Predict</button>
+        <button type="button" role="tab" id="tab-gameweeks" data-tab="gameweeks" aria-controls="panel-gameweeks" aria-selected="false" tabindex="-1">Gameweeks</button>
+        <button type="button" role="tab" id="tab-stats" data-tab="stats" aria-controls="panel-stats" aria-selected="false" tabindex="-1">Stats</button>
+        <button type="button" role="tab" id="tab-rules" data-tab="rules" aria-controls="panel-rules" aria-selected="false" tabindex="-1">Rules</button>
+        <button type="button" role="tab" id="tab-alternate" data-tab="alternate" aria-controls="panel-alternate" aria-selected="false" tabindex="-1" hidden>Alternate table</button>
       </div>
-      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-      <div class="progress-foot">
-        <span id="progressLabel">—</span>
-        <span id="updated">—</span>
+      </div>
+    </div>
+
+    <section id="panel-table" class="panel" role="tabpanel" aria-labelledby="tab-table" tabindex="0">
+      <div class="panel-head">
+        <h2 class="panel-title">Table</h2>
+        <div id="live-slot"></div>
+      </div>
+      <div class="table-grid">
+        <div class="table-visual">
+          <div id="scene-wrap" hidden>
+            <div id="scene" class="scene" aria-hidden="true"></div>
+          </div>
+          <div id="league-foot" class="league-foot"></div>
+        </div>
+        <div class="table-data">
+          <div id="classic" class="classic">
+            <p class="placeholder" aria-busy="true">Loading…</p>
+          </div>
+          <div id="week-card"></div>
+        </div>
       </div>
     </section>
 
-    <nav class="tabs" role="tablist" aria-label="Views">
-      <button class="tab active" id="tab-table"   data-tab="table"   role="tab" aria-selected="true"  aria-controls="view">Table</button>
-      <button class="tab"        id="tab-predict" data-tab="predict" role="tab" aria-selected="false" aria-controls="view">Predict</button>
-      <button class="tab"        id="tab-results" data-tab="results" role="tab" aria-selected="false" aria-controls="view">Results</button>
-    </nav>
+    <section id="panel-predict" class="panel" role="tabpanel" aria-labelledby="tab-predict" tabindex="0" hidden>
+      <h2 class="panel-title">Predict</h2>
+      <div id="predict-who"><p class="placeholder" aria-busy="true">Loading…</p></div>
+      <div id="predict-body" hidden>
+        <div id="predict-gw"></div>
+        <div id="predict-status"></div>
+        <form id="predict-form" novalidate>
+          <div id="predict-fixtures"></div>
+          <div id="predict-submit"></div>
+        </form>
+        <div id="predict-result"></div>
+      </div>
+    </section>
 
-    <main id="view" role="tabpanel" aria-labelledby="tab-table">
-      <div class="empty-state">Loading…</div>
-    </main>
+    <section id="panel-gameweeks" class="panel" role="tabpanel" aria-labelledby="tab-gameweeks" tabindex="0" hidden>
+      <h2 class="panel-title">Gameweeks</h2>
+      <div id="gw-tools"></div>
+      <div id="gw-list"><p class="placeholder" aria-busy="true">Loading…</p></div>
+      <div id="gw-postponed"></div>
+    </section>
 
-    <footer>
-      <span id="season-foot"></span>
-    </footer>
-  </div>
+    <section id="panel-stats" class="panel" role="tabpanel" aria-labelledby="tab-stats" tabindex="0" hidden>
+      <h2 class="panel-title">Stats</h2>
+      <div id="stats-body"><p class="placeholder" aria-busy="true">Loading…</p></div>
+    </section>
+
+    <section id="panel-rules" class="panel" role="tabpanel" aria-labelledby="tab-rules" tabindex="0" hidden>
+      <h2 class="panel-title">Rules</h2>
+
+      <div class="rules">
+        <article class="rule card">
+          <h3>Basics</h3>
+          <ul>
+            <li><strong>Players:</strong> <span id="rules-players">Mayowa, Harris, Con and Sam</span>.</li>
+            <li>Predict the exact score of every Premier League, FA Cup and Carabao Cup match involving <strong>Man Utd, Arsenal, Brentford or Spurs</strong>.</li>
+            <li>Season: <strong>10 Dec 2026</strong> to <strong>2 May 2027</strong>.</li>
+          </ul>
+        </article>
+
+        <article class="rule card">
+          <h3>Scoring</h3>
+          <ul class="score-tiles">
+            <li><b>3</b><span>Exact score</span></li>
+            <li><b>1</b><span>Correct result</span></li>
+            <li><b>0</b><span>Otherwise</span></li>
+          </ul>
+          <p><strong>Cup ties:</strong> only the 90-minute score counts. Extra time and penalties are ignored, so a draw after 90 minutes is a draw.</p>
+        </article>
+
+        <article class="rule card rule-nbk">
+          <h3>NBK</h3>
+          <p>Everyone on the lowest points total is <strong>NBK (Negative Ball Knowledge)</strong>.</p>
+        </article>
+
+        <article class="rule card">
+          <h3>Gameweeks</h3>
+          <ul>
+            <li>Gameweeks follow Premier League matchweeks.</li>
+            <li>A weekend with no Premier League games (e.g. FA Cup third round) is its own gameweek.</li>
+            <li>Midweek cup ties join the surrounding gameweek.</li>
+            <li>Future gameweeks are provisional: fixtures can move.</li>
+          </ul>
+        </article>
+
+        <article class="rule card">
+          <h3>Deadline</h3>
+          <p><strong>17:00 UK time, the day before the gameweek's first match.</strong></p>
+          <p>Late picks don't count. They're kept as fun picks and never score.</p>
+        </article>
+
+        <article class="rule card">
+          <h3>Last-submitter rule</h3>
+          <p>Whoever submitted last in the previous gameweek is <strong>restricted</strong> this week. Anyone who didn't submit counts as last.</p>
+          <p>A restricted player:</p>
+          <ol>
+            <li>can't submit on deadline day, and</li>
+            <li>can't be the last to submit.</li>
+          </ol>
+          <p>Breaking either means the whole gameweek scores <strong>0</strong> (picks are kept as fun picks).</p>
+          <div class="example">
+            <p class="example-label">Example</p>
+            <p id="rules-example">If Mayowa submits last in Week 2, then in Week 3 (deadline Fri 25 Dec, 17:00) Mayowa can't submit on Fri 25 Dec and can't be the last to submit.</p>
+          </div>
+        </article>
+
+        <article class="rule card">
+          <h3>Submitting</h3>
+          <ol>
+            <li>Choose your name once. It's remembered on this device.</li>
+            <li>First time, set a PIN. It only stops others submitting for you.</li>
+            <li>Enter your PIN and press Submit to <strong>confirm</strong> your picks.</li>
+            <li>Submit without a PIN and the picks are saved as a <strong>draft</strong>: it doesn't count, and nobody else can see it until the deadline.</li>
+          </ol>
+          <p>Your submission time is your last confirmed submit. You can change picks until the deadline, but confirming again resets your submission time, which matters for the last-submitter rule.</p>
+        </article>
+
+        <article class="rule card">
+          <h3>Visibility</h3>
+          <ul>
+            <li>Nobody can see anyone else's picks until the deadline passes.</li>
+            <li>Everyone can see who has submitted, who has a draft and who hasn't started.</li>
+          </ul>
+        </article>
+
+        <article class="rule card">
+          <h3>Forgotten PIN</h3>
+          <p>Ask the admin (Mayowa) to reset it.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="panel-alternate" class="panel" role="tabpanel" aria-labelledby="tab-alternate" tabindex="0" hidden>
+      <h2 class="panel-title">Alternate table</h2>
+      <div id="alternate-body"></div>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <p id="live" class="sr-only" aria-live="polite"></p>
+
+  <noscript><p class="noscript">NBK Challenge needs JavaScript.</p></noscript>
 
   <script src="config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="logic.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

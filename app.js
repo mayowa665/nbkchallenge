@@ -1,298 +1,2104 @@
-const CONFIG = window.NBK_CONFIG || {};
-const CONFIGURED =
-  !!CONFIG.SUPABASE_URL && !CONFIG.SUPABASE_URL.includes("YOUR-PROJECT") &&
-  !!CONFIG.SUPABASE_ANON_KEY && !CONFIG.SUPABASE_ANON_KEY.includes("YOUR-PUBLIC");
-const db = CONFIGURED && window.supabase
-  ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY)
-  : null;
+/*
+ * NBK Challenge front-end. Vanilla JS, no build step, everything renders from
+ * NBKLogic.buildModel(board, now).
+ *
+ *  1 helpers        DOM builders, icons, mount-if-changed, FLIP
+ *  2 time           Europe/London formatting, countdowns
+ *  3 storage        localStorage wrapper
+ *  4 api            Supabase RPCs
+ *  5 state + clock  server-skewed clock, loading, refresh
+ *  6 table tab      visual scene, classic table, NBK animations, alternate table
+ *  7 deadline info  slim strip (always visible) + week card (Table tab)
+ *  8 predict        name, PIN, score entry, submit
+ *  9 gameweeks      accordion + picks grid
+ * 10 stats
+ * 11 rules example, tabs, toasts, confetti
+ * 12 boot
+ *
+ * Rendering rule: build*() functions are pure (model + identity in, DOM out) and are
+ * only swapped into the page when their markup changes. Anything the user is in the
+ * middle of (typed scores, PIN, open accordions) is applied afterwards by sync*().
+ */
+(function () {
+  "use strict";
 
-let state = null;
-let activeTab = "table";
+  /*
+   * PLAYER AVATARS: edit this map to change how a player looks everywhere on the page.
+   *   colour  #RRGGBB. Text and features on it switch to dark or white automatically for contrast.
+   *   shape   "circle" | "square" | "hex" | "diamond". One each, so players never differ by colour alone.
+   *   face    "smiley" | "cool" | "wink"
+   *   label   optional display name, when it should differ from the name stored in the database
+   */
+  const PLAYER_LOOK = {
+    "Mayowa":       { colour: "#A374FF", shape: "circle",  face: "smiley" },   // purple
+    "Sam":          { colour: "#F26522", shape: "square",  face: "smiley" },   // orange
+    "Con":          { colour: "#A8163A", shape: "hex",     face: "smiley" },   // red (deep crimson)
+    "Harris (NBK)": { colour: "#1D56B8", shape: "diamond", face: "smiley", label: "Harris" },   // blue
+  };
+  const DEFAULT_LOOK = { colour: "#CFC9BA", shape: "circle", face: "smiley" };   // only for a name not listed above
 
-// ---------- helpers ----------
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, c => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[c]
-  ));
-}
-function fmtRelative(iso) {
-  const then = new Date(iso);
-  if (Number.isNaN(then.getTime())) return "—";
-  const secs = Math.round((Date.now() - then.getTime()) / 1000);
-  const units = [["day", 86400], ["hour", 3600], ["minute", 60]];
-  for (const [unit, size] of units) {
-    if (Math.abs(secs) >= size) {
-      return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(-Math.round(secs / size), unit);
+  const L = window.NBKLogic;
+  const ADMIN = "Mayowa";
+  const TZ = "Europe/London";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const still = () => motionQuery.matches;
+
+  // ---------- 1. helpers ----------
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  function append(el, kids) {
+    for (const kid of kids.flat(Infinity)) {
+      if (kid == null || kid === false || kid === "") continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+
+  /** Element builder. Strings always become text nodes, so player names can't inject markup. */
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value == null || value === false) continue;
+      if (key === "class") el.className = value;
+      else if (value === true) el.setAttribute(key, "");
+      else el.setAttribute(key, String(value));
+    }
+    return append(el, kids);
+  }
+
+  /** Inline SVG from static, trusted markup only. */
+  function art(viewBox, markup, attrs) {
+    const el = document.createElementNS(SVG_NS, "svg");
+    el.setAttribute("viewBox", viewBox);
+    el.setAttribute("aria-hidden", "true");
+    el.setAttribute("focusable", "false");
+    for (const [key, value] of Object.entries(attrs || {})) el.setAttribute(key, value);
+    el.innerHTML = markup;
+    return el;
+  }
+
+  const ICONS = {
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    pencil: '<path d="M4 20h4L19.5 8.5l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    hourglass: '<path d="M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4"/>',
+    lock: '<rect x="5.5" y="11" width="13" height="9.5" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+    alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.4v.2"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.4v.2"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    left: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
+    right: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
+    down: '<path d="M5.5 9.5L12 16l6.5-6.5"/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
+    skip: '<path d="M5 5l9 7-9 7z"/><path d="M18 5v14"/>',
+    play: '<path d="M7 5l12 7-12 7z"/>',
+    up: '<path d="M12 5l8 13H4z"/>',
+    dn: '<path d="M12 19l8-13H4z"/>',
+    dash: '<path d="M6 12h12"/>',
+  };
+  function icon(name, cls) {
+    return art("0 0 24 24", ICONS[name] || "", { class: "ico" + (cls ? " " + cls : "") });
+  }
+
+  /** Swap `build()` into `el` only when its markup differs from the last build. */
+  function mount(el, build) {
+    const holder = document.createElement("div");
+    append(holder, [build()]);
+    const html = holder.innerHTML;
+    if (el.__html === html) return false;
+    el.__html = html;
+    el.replaceChildren(...holder.childNodes);
+    return true;
+  }
+
+  /** mount(), then slide every [data-flip] element from where it was to where it is now. */
+  function flipMount(el, build) {
+    const before = new Map();
+    for (const node of $$("[data-flip]", el)) before.set(node.dataset.flip, node.getBoundingClientRect());
+    const changed = mount(el, build);
+    if (!changed || still() || !before.size) return changed;
+    for (const node of $$("[data-flip]", el)) {
+      const was = before.get(node.dataset.flip);
+      if (!was || typeof node.animate !== "function") continue;
+      const is = node.getBoundingClientRect();
+      const dx = was.left - is.left, dy = was.top - is.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      node.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+        { duration: 700, easing: "cubic-bezier(.2,.8,.2,1)" },
+      );
+    }
+    return changed;
+  }
+
+  /** Run a DOM update and put keyboard focus back on the same id if it got replaced. */
+  function keepFocus(fn) {
+    const active = document.activeElement;
+    const id = active && active !== document.body && active.id ? active.id : null;
+    let range = null;
+    if (id) {
+      try {
+        if (typeof active.selectionStart === "number") range = [active.selectionStart, active.selectionEnd];
+      } catch (_) { /* some input types don't expose a selection */ }
+    }
+    const out = fn();
+    if (id && (!document.activeElement || document.activeElement.id !== id)) {
+      const el = document.getElementById(id);
+      if (el && !el.disabled) {
+        el.focus({ preventScroll: true });
+        if (range && el.setSelectionRange) {
+          try { el.setSelectionRange(range[0], range[1]); } catch (_) { /* ignore */ }
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Display name for a player. The database name stays the key everywhere else. */
+  const nameOf = player => (PLAYER_LOOK[player] && PLAYER_LOOK[player].label) || player;
+  /** Swap database names for display names inside text built by the rules engine. */
+  function relabel(text) {
+    let out = String(text);
+    for (const [key, look] of Object.entries(PLAYER_LOOK)) if (look.label) out = out.split(key).join(look.label);
+    return out;
+  }
+  function listNames(players) {
+    const names = players.map(nameOf);
+    if (names.length <= 1) return names[0] || "";
+    return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  const safeId = value => String(value).replace(/[^\w-]/g, "_");
+  const scoreText = (a, b) => `${a}–${b}`;
+
+  // ---------- 2. time (always Europe/London) ----------
+  /**
+   * Timestamp -> ms, or null. Safari's Date.parse only accepts full ISO-8601, so anything looser
+   * ("2027-01-09 15:00", a "+00" offset, no zone at all) is normalised first. No zone means UTC.
+   */
+  function toMs(value) {
+    if (value == null || value === "") return null;
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2})(\.\d+)?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i.exec(String(value).trim());
+    if (!m) return null;
+    let zone = "Z";
+    if (m[5] && m[5].toUpperCase() !== "Z") {
+      const digits = m[5].slice(1).replace(":", "");
+      zone = `${m[5][0]}${digits.slice(0, 2)}:${digits.slice(2, 4) || "00"}`;
+    }
+    const frac = m[4] ? `${m[4]}000`.slice(0, 4) : "";
+    const t = Date.parse(`${m[1]}T${m[2] || "00:00"}:${m[3] || "00"}${frac}${zone}`);
+    return Number.isNaN(t) ? null : t;
+  }
+
+  /** Rewrite every timestamp in the board as strict ISO, so the rules engine never sees a loose one. */
+  function normaliseBoard(board) {
+    const iso = value => {
+      const t = toMs(value);
+      return t == null ? null : new Date(t).toISOString();
+    };
+    const fix = (obj, keys) => {
+      if (obj) for (const key of keys) if (key in obj) obj[key] = iso(obj[key]);
+    };
+    fix(board, ["server_time", "synced_at"]);
+    fix(board.season, ["window_start", "window_end"]);
+    for (const gw of board.gameweeks) fix(gw, ["first_kickoff_utc", "deadline_utc"]);
+    board.gameweeks = board.gameweeks.filter(gw => gw.first_kickoff_utc && gw.deadline_utc);
+    for (const f of board.fixtures) {
+      fix(f, ["kickoff_utc", "lock_utc"]);
+      if (!f.kickoff_utc) f.gameweek_key = null;   // no usable kick-off time: treat as unscheduled
+    }
+    for (const sub of board.submissions || []) fix(sub, ["submitted_at"]);
+    for (const pick of board.picks || []) fix(pick, ["updated_at"]);
+    return board;
+  }
+
+  const dtf = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ, weekday: "short", day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  function dateParts(value) {
+    const t = toMs(value);
+    if (t == null) return null;
+    const out = {};
+    for (const part of dtf.formatToParts(new Date(t))) out[part.type] = part.value;
+    return out;
+  }
+  const fmtDay = value => { const p = dateParts(value); return p ? `${p.weekday} ${p.day} ${p.month}` : "TBC"; };
+  const fmtTime = value => { const p = dateParts(value); return p ? `${p.hour}:${p.minute}` : "TBC"; };
+  const fmtDateTime = value => (dateParts(value) ? `${fmtDay(value)}, ${fmtTime(value)}` : "TBC");
+  function fmtRange(from, to) {
+    const a = dateParts(from), b = dateParts(to);
+    if (!a || !b) return "TBC";
+    if (a.day === b.day && a.month === b.month) return fmtDay(from);
+    if (a.month === b.month) return `${a.weekday} ${a.day} – ${b.weekday} ${b.day} ${b.month}`;
+    return `${fmtDay(from)} – ${fmtDay(to)}`;
+  }
+  function fmtCountdown(ms) {
+    if (!Number.isFinite(ms)) return "";
+    if (ms <= 0) return "deadline passed";
+    const s = Math.floor(ms / 1000);
+    const d = Math.floor(s / 86400), hrs = Math.floor((s % 86400) / 3600), min = Math.floor((s % 3600) / 60);
+    const sec = String(s % 60).padStart(2, "0");
+    if (d > 0) return `${d}d ${hrs}h ${min}m`;
+    if (hrs > 0) return `${hrs}h ${min}m ${sec}s`;
+    return `${min}m ${sec}s`;
+  }
+  function fmtAgo(ms) {
+    if (!Number.isFinite(ms)) return "";
+    const min = Math.floor(ms / 60000);
+    if (min < 1) return "just now";
+    if (min < 60) return `${min} min ago`;
+    const hrs = Math.floor(min / 60);
+    if (hrs < 24) return `${plural(hrs, "hr")} ago`;
+    return `${plural(Math.floor(hrs / 24), "day")} ago`;
+  }
+  function timeEl(value, text) {
+    const t = toMs(value);
+    if (t == null) return h("span", {}, text || "TBC");
+    return h("time", { datetime: new Date(t).toISOString() }, text || fmtDateTime(t));
+  }
+
+  // ---------- 3. storage ----------
+  const NS = "nbk.";
+  const store = {
+    get(key, fallback = null) {
+      try {
+        const raw = localStorage.getItem(NS + key);
+        return raw == null ? fallback : JSON.parse(raw);
+      } catch (_) { return fallback; }
+    },
+    set(key, value) {
+      try {
+        if (value == null) localStorage.removeItem(NS + key);
+        else localStorage.setItem(NS + key, JSON.stringify(value));
+      } catch (_) { /* private mode / full: the page still works, it just forgets */ }
+    },
+  };
+
+  // ---------- 4. api ----------
+  class AppError extends Error {
+    constructor(kind, message) { super(message); this.kind = kind; }
+  }
+
+  function liveApi() {
+    let db = null;
+    function client() {
+      if (db) return db;
+      const cfg = window.NBK_CONFIG || {};
+      if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY) throw new AppError("config", "config.js is missing SUPABASE_URL or SUPABASE_ANON_KEY.");
+      if (!window.supabase || typeof window.supabase.createClient !== "function") throw new AppError("library", "The Supabase library didn't load.");
+      db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      return db;
+    }
+    async function rpc(name, args) {
+      let res;
+      try {
+        res = await client().rpc(name, args);
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+        throw new AppError("network", (err && err.message) || "Network error");
+      }
+      if (res.error) throw new AppError("rpc", res.error.message || "Something went wrong");
+      return res.data;
+    }
+    return {
+      getBoard: () => rpc("get_board"),
+      setPin: (player, pin) => rpc("set_pin", { p_player: player, p_pin: pin }),
+      submitPicks: (player, pin, picks) => rpc("submit_picks", { p_player: player, p_pin: pin, p_picks: picks }),
+      myPicks: (player, pin) => rpc("my_picks", { p_player: player, p_pin: pin }),
+    };
+  }
+
+  const api = liveApi();
+
+  // ---------- 5. state, clock, loading ----------
+  const state = {
+    board: null,
+    model: null,
+    skew: 0,                  // server clock minus device clock
+    status: "loading",        // loading | ready | error
+    loadError: null,
+    refreshError: false,
+    loadedAt: null,           // server-clock time of the last successful fetch
+    fetching: null,
+    boundary: Infinity,       // next deadline / kick-off: rebuild the model when the clock passes it
+    tab: "table",
+    player: store.get("player"),
+    predictGw: null,
+    entries: store.get("entries") || {},   // player -> fixture id -> { h, a }
+    saved: {},                              // what we know is on the server, same shape + kind
+    pin: "",
+    busy: false,
+    lastResult: null,
+    openGw: null,
+  };
+  const now = () => Date.now() + state.skew;
+
+  function describeLoadError(err) {
+    const detail = (err && err.message) || String(err || "Unknown error");
+    const kind = err && err.kind;
+    if (kind === "config") {
+      return { title: "Not set up yet", text: "The database settings (config.js) are missing.", detail };
+    }
+    if (kind === "library" || kind === "network" || /failed to fetch|networkerror|load failed/i.test(detail)) {
+      return { title: "Can't connect", text: "Check your connection and try again.", detail };
+    }
+    return { title: "Couldn't load the league", text: "Something went wrong loading the data. Try again in a moment.", detail };
+  }
+
+  function describeWriteError(err) {
+    const raw = (err && err.message) || "Something went wrong";
+    if (/wrong pin/i.test(raw)) return `Wrong PIN. Forgotten it? Ask ${ADMIN} to reset it.`;
+    if (/set your pin first/i.test(raw)) return "Set a PIN before confirming picks.";
+    if (/pin already set/i.test(raw)) return `This player already has a PIN. Ask ${ADMIN} to reset it if needed.`;
+    if (/4-12/.test(raw)) return "PIN must be 4–12 digits.";
+    if (/unknown player/i.test(raw)) return "Unknown player. Switch player and choose your name again.";
+    if (/failed to fetch|networkerror|load failed/i.test(raw)) return "Couldn't reach the server. Check your connection and try again.";
+    return raw;
+  }
+
+  function refresh() {
+    if (state.fetching) return state.fetching;
+    state.fetching = (async () => {
+      try {
+        const board = await api.getBoard();
+        if (!board || !Array.isArray(board.players) || !Array.isArray(board.fixtures) || !Array.isArray(board.gameweeks)) {
+          throw new AppError("shape", "The data came back in an unexpected shape.");
+        }
+        normaliseBoard(board);
+        const server = toMs(board.server_time);
+        state.skew = server == null ? 0 : server - Date.now();
+        state.board = board;
+        state.status = "ready";
+        state.loadError = null;
+        state.refreshError = false;
+        state.loadedAt = now();
+      } catch (err) {
+        if (state.board) state.refreshError = true;
+        else {
+          state.status = "error";
+          state.loadError = describeLoadError(err);
+        }
+      }
+      state.fetching = null;
+      rebuild();
+    })();
+    return state.fetching;
+  }
+
+  /** Back from the background (iOS suspends timers): recompute against the clock now, then refetch. */
+  function wake() {
+    if (state.board) rebuild();
+    refresh();
+  }
+
+  function nextBoundary(model) {
+    let next = Infinity;
+    const consider = value => {
+      const t = toMs(value);
+      if (t != null && t > model.now && t < next) next = t;
+    };
+    for (const gw of model.gameweeks) {
+      consider(gw.deadlineUtc);
+      for (const f of gw.fixtures) { consider(f.kickoffUtc); consider(f.lockUtc); }
+    }
+    return next;
+  }
+
+  function rebuild() {
+    if (state.board) {
+      try {
+        state.model = L.buildModel(state.board, now());
+        state.boundary = nextBoundary(state.model);
+      } catch (err) {
+        state.model = null;
+        state.board = null;
+        state.status = "error";
+        state.loadError = { title: "Couldn't read the league data", text: "The data loaded but couldn't be processed.", detail: (err && err.message) || String(err) };
+      }
+    }
+    render();
+  }
+
+  function render() {
+    keepFocus(() => {
+      renderChrome();
+      renderTable();
+      renderAlternate();
+      renderStrip();
+      renderLoadError();
+      renderPredict();
+      renderGameweeks();
+      renderStats();
+      renderRulesExample();
+    });
+    tick();
+    maybePlayMoment();
+  }
+
+  /** Every second: countdowns, "updated N min ago", and roll the model over when a deadline or kick-off passes. */
+  function tick() {
+    const t = now();
+    for (const el of $$("[data-countdown]")) {
+      const text = fmtCountdown(Number(el.dataset.countdown) - t);
+      if (el.textContent !== text) el.textContent = text;
+    }
+    for (const el of $$("[data-ago]")) {
+      const text = fmtAgo(t - Number(el.dataset.ago));
+      if (el.textContent !== text) el.textContent = text;
+    }
+    if (state.model && t >= state.boundary) rebuild();
+  }
+
+  function renderChrome() {
+    const m = state.model;
+    if (m && m.season.label) {
+      const text = `Premier League ${m.season.label}`;
+      if ($("#season-comp").textContent !== text) $("#season-comp").textContent = text;
+      document.title = `NBK Challenge · ${text} score predictor`;
     }
   }
-  return "just now";
-}
-function fmtKickoff(iso) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-GB", {
-    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-  }).format(d);
-}
-function ptsClass(p) { return p === 3 ? "p3" : p === 1 ? "p1" : "p0"; }
 
-// ---------- Table ----------
-function tableView() {
-  const rows = state.table.map((r, i) => {
-    const badge = r.nbk ? `<span class="nbk-badge">NBK</span>` : "";
-    const missed = Math.max(0, r.played - r.predicted);
-    return `
-      <div class="trow player ${r.nbk ? "nbk" : ""}" data-i="${i}">
-        <div class="t-rank">${String(i + 1).padStart(2, "0")}</div>
-        <div class="t-name">${escapeHtml(r.player)} ${badge}</div>
-        <div class="t-pts">${r.points}</div>
-        <div class="t-breakdown"><div class="bd">
-          <span><b>${r.predicted}</b>/${r.played} predicted</span>
-          <span><b>${r.exact}</b> exact <span class="x">&times;3</span></span>
-          <span><b>${r.results}</b> results <span class="x">&times;1</span></span>
-          <span><b>${missed}</b> missed</span>
-        </div></div>
-      </div>`;
-  }).join("");
-  return `
-    <div class="section-head"><h2>League Table</h2></div>
-    <div class="table">
-      <div class="trow head"><div>#</div><div>Player</div><div>Pts</div></div>
-      ${rows}
-    </div>
-    <p class="hint">Tap a player for their points breakdown</p>`;
-}
-
-function wireTable() {
-  document.querySelectorAll("#view .trow.player").forEach(row => {
-    row.addEventListener("click", () => row.classList.toggle("open"));
-  });
-}
-
-// ---------- Results ----------
-const POINT_EMOJI = { 0: "0️⃣", 1: "1️⃣", 3: "3️⃣" };
-function pointEmoji(p) { return POINT_EMOJI[p] != null ? POINT_EMOJI[p] : String(p); }
-
-function groupLabel(f) {
-  return f.group_label || (f.matchday ? `Week ${f.matchday}` : "Fixtures");
-}
-
-function resultsView() {
-  const head = `<div class="section-head"><h2>Scorecards</h2><p>Negative Ball Knowledge</p></div>`;
-  const played = state.fixtures.filter(f => f.kicked_off && f.finished);
-  if (played.length === 0) return head + `<div class="empty-state">No games played yet.</div>`;
-
-  const groups = {};
-  played.forEach(f => { const k = groupLabel(f); (groups[k] = groups[k] || []).push(f); });
-  const players = (state.players && state.players.length) ? state.players : state.table.map(r => r.player);
-
-  // most recent group first (by latest kickoff in the group)
-  const latest = label => Math.max(...groups[label].map(f => Date.parse(f.kickoff_utc)));
-  const order = Object.keys(groups).sort((a, b) => latest(b) - latest(a));
-
-  return head + order.map(label => {
-    const fixtures = groups[label].slice().sort((a, b) => a.kickoff_utc.localeCompare(b.kickoff_utc));
-    return weekCard(label, fixtures, players);
-  }).join("");
-}
-
-function weekCard(title, fixtures, players) {
-  const resultsLine = fixtures
-    .map(f => `${escapeHtml(f.home)} ${f.home_score}-${f.away_score} ${escapeHtml(f.away)}`)
-    .join("&nbsp;&nbsp;·&nbsp;&nbsp;");
-
-  const pickByFixture = {};
-  fixtures.forEach(f => {
-    const m = {};
-    (f.picks || []).forEach(p => { m[p.player] = p; });
-    pickByFixture[f.id] = m;
-  });
-
-  const cards = players.map(player => {
-    let wk = 0;
-    const lines = fixtures.map(f => {
-      const pick = pickByFixture[f.id][player];
-      const pts = pick ? (pick.points || 0) : 0;
-      wk += pts;
-      const score = pick ? `${pick.home_pred}-${pick.away_pred}` : "X-X";
-      const cls = pick ? "" : "missed";
-      return `<div class="sc-line">
-        <span class="sc-fixture ${cls}">${escapeHtml(f.home)}<b class="sc-score">${score}</b>${escapeHtml(f.away)}</span>
-        <span class="pt-emoji" title="${pts} pt${pts === 1 ? "" : "s"}">${pointEmoji(pts)}</span>
-      </div>`;
-    }).join("");
-    return `<div class="scorecard">
-      <div class="scorecard-name">${escapeHtml(player)}<span class="wk-pts">${wk} pt${wk === 1 ? "" : "s"}</span></div>
-      ${lines}
-    </div>`;
-  }).join("");
-
-  return `<div class="week">
-    <div class="week-head"><div class="week-title">${title}</div><div class="week-results">${resultsLine}</div></div>
-    ${cards}
-  </div>`;
-}
-
-// ---------- Predict ----------
-function predictView() {
-  const upcoming = state.fixtures.filter(f => !f.kicked_off);
-  const players = state.table.map(r => r.player);
-
-  const notice = CONFIGURED ? "" :
-    `<div class="notice">Predictions aren't connected yet — add your Supabase URL and anon key to <code>config.js</code>. (The table and results still work.)</div>`;
-
-  if (upcoming.length === 0) {
-    return `<div class="section-head"><h2>Predict</h2></div>${notice}
-      <div class="empty-state">No upcoming fixtures to predict right now.</div>`;
+  function renderLoadError() {
+    const e = state.status === "error" ? state.loadError : null;
+    mount($("#load-error"), () => e && h("div", { class: "card load-error", role: "alert" },
+      h("h2", {}, e.title),
+      h("p", {}, e.text),
+      h("p", { class: "detail" }, "Details: ", e.detail),
+      h("button", { type: "button", class: "btn", id: "retry-btn" }, icon("refresh"), "Retry")));
   }
 
-  const rows = upcoming.map(f => `
-    <div class="pred-row" data-fixture="${f.id}">
-      <div class="pred-team">${escapeHtml(f.home)}</div>
-      <div class="pred-score">
-        <input type="number" min="0" max="30" inputmode="numeric" class="ph" aria-label="${escapeHtml(f.home)} score">
-        <span>–</span>
-        <input type="number" min="0" max="30" inputmode="numeric" class="pa" aria-label="${escapeHtml(f.away)} score">
-      </div>
-      <div class="pred-team away">${escapeHtml(f.away)}</div>
-      <div class="pred-when">${f.group_label ? escapeHtml(f.group_label) + " · " : ""}${fmtKickoff(f.kickoff_utc)}</div>
-    </div>`).join("");
-
-  return `
-    <div class="section-head"><h2>Predict</h2><p>Locks at kickoff for each game</p></div>
-    ${notice}
-    <div class="panel">
-      <div class="identity">
-        <div class="field"><label>Who are you?</label>
-          <select id="player">${players.map(p => `<option>${escapeHtml(p)}</option>`).join("")}</select></div>
-        <div class="field"><label>PIN</label>
-          <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="group PIN"></div>
-        <div class="field"><button class="action secondary" id="loadBtn" ${CONFIGURED ? "" : "disabled"}>Load my picks</button></div>
-      </div>
-      ${rows}
-      <div class="save-bar">
-        <button class="action" id="saveBtn" ${CONFIGURED ? "" : "disabled"}>Save predictions</button>
-        <span class="msg" id="predMsg"></span>
-      </div>
-    </div>`;
-}
-
-function wirePredict() {
-  // Switching player wipes the boxes so you never see the previous person's picks.
-  // Pure UI — wire it regardless of whether Supabase has loaded yet.
-  const playerSel = document.getElementById("player");
-  if (playerSel) {
-    playerSel.addEventListener("change", () => {
-      document.querySelectorAll(".pred-row").forEach(row => {
-        row.querySelector(".ph").value = "";
-        row.querySelector(".pa").value = "";
-      });
-      const msg = document.getElementById("predMsg");
-      if (msg) { msg.className = "msg"; msg.textContent = ""; }
-    });
+  function panelPlaceholder() {
+    return state.status === "error"
+      ? h("p", { class: "empty" }, "Unavailable until the data loads.")
+      : h("p", { class: "placeholder", "aria-busy": "true" }, "Loading…");
   }
 
-  const loadBtn = document.getElementById("loadBtn");
-  const saveBtn = document.getElementById("saveBtn");
-  if (!loadBtn || !db) return;
+  // ---------- 6. table tab: scene, classic table, NBK animations, alternate table ----------
+  const SC = { soil: 98, block: 78, hMin: 46, pit: 8 };   // px; soil and block mirror --soil-h / --block in styles.css
+  const INK = "#14221B";
+  /** Avatar outlines (48x48). `fit` shrinks the face to sit inside the narrower shapes. */
+  const SHAPES = {
+    circle: { body: '<circle class="body" cx="24" cy="24" r="20.5"/><path class="shine" d="M10.5 18.5a14.5 14.5 0 0 1 9-9.5"/>', fit: 1 },
+    square: { body: '<rect class="body" x="4.5" y="4.5" width="39" height="39" rx="10"/>', fit: 1 },
+    hex: { body: '<path class="body" d="M24 2.5l18.6 10.75v21.5L24 45.5 5.4 34.75v-21.5z"/>', fit: 0.92 },
+    diamond: { body: '<path class="body" d="M24 2.5L45.5 24 24 45.5 2.5 24z"/>', fit: 0.74 },
+  };
+  /** Resting faces. */
+  const FACES = {
+    smiley: '<ellipse cx="17" cy="21.5" rx="2.5" ry="3.3"/><ellipse cx="31" cy="21.5" rx="2.5" ry="3.3"/><path class="ln" d="M17 30q7 5.5 14 0"/>',
+    cool: '<path d="M9.5 18h29v3a5.5 5.5 0 0 1-5.5 5.5h-2A5.5 5.5 0 0 1 25.5 21h-3a5.5 5.5 0 0 1-5.5 5.5h-2A5.5 5.5 0 0 1 9.5 21z"/><path class="ln" d="M17 31.5q7 5 14 0"/>',
+    wink: '<ellipse cx="17" cy="21.5" rx="2.5" ry="3.3"/><path class="ln" d="M27.5 22.5q3.5-4.5 7 0"/><path class="ln" d="M17 30q7 5.5 14 0"/>',
+  };
+  /** Shape + resting face + the expressions the animations switch between (data-mood). */
+  function faceMarkup(look) {
+    const shape = SHAPES[look.shape] || SHAPES.circle;
+    return shape.body + `<g transform="translate(24 24) scale(${shape.fit}) translate(-24 -24)">` +
+      `<g class="f rest fl">${FACES[look.face] || FACES.smiley}</g>` +
+      '<g class="f e-dot fl"><ellipse cx="17" cy="21.5" rx="2.5" ry="3.3"/><ellipse cx="31" cy="21.5" rx="2.5" ry="3.3"/></g>' +
+      '<g class="f e-joy ln"><path d="M13.5 23q3.5-5.5 7 0"/><path d="M27.5 23q3.5-5.5 7 0"/></g>' +
+      '<g class="f e-wide"><circle class="wh" cx="17" cy="20.5" r="4.2"/><circle class="wh" cx="31" cy="20.5" r="4.2"/>' +
+      '<circle class="pupil" cx="17" cy="21.5" r="1.7"/><circle class="pupil" cx="31" cy="21.5" r="1.7"/></g>' +
+      '<g class="f e-x ln"><path d="M14 18.5l6 6m0-6l-6 6"/><path d="M28 18.5l6 6m0-6l-6 6"/></g>' +
+      '<path class="f m-grin fl" d="M15.5 28.5h17q-1 8-8.5 8t-8.5-8z"/>' +
+      '<path class="f m-frown ln" d="M17.5 33.5q6.5-5.5 13 0"/>' +
+      '<ellipse class="f m-o fl" cx="24" cy="32.5" rx="3.2" ry="4"/>' +
+      '<path class="f m-wob ln" d="M16 32q2.7-3 5.3 0t5.4 0 5.3 0"/></g>';
+  }
+  const CROWN = '<path d="M3 17.5L1.5 5.5l7 5L14 2l5.5 8.5 7-5L25 17.5z" fill="#FFD23F" stroke="#14221B" stroke-width="2" stroke-linejoin="round"/>';
+  const POD = '<path d="M1.5 20Q50-7 98.5 20Q50 47 1.5 20z" fill="#3E8E2E" stroke="#14221B" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
+    '<path d="M9 20Q50 2 91 20Q50 38 9 20z" fill="#63B83F"/>';
 
-  loadBtn.addEventListener("click", async () => {
-    const msg = document.getElementById("predMsg");
-    const player = document.getElementById("player").value;
-    const pin = document.getElementById("pin").value;
-    msg.className = "msg"; msg.textContent = "Loading…";
-    const { data, error } = await db.rpc("my_predictions", { p_player: player, p_pin: pin });
-    if (error) { msg.className = "msg err"; msg.textContent = error.message || "Couldn't load."; return; }
-    const byId = Object.fromEntries((data || []).map(d => [d.fixture_id, d]));
-    let filled = 0;
-    // Reset every box first, so a player with no saved pick shows empty (not the
-    // previous player's numbers), then fill in only this player's saved picks.
-    document.querySelectorAll(".pred-row").forEach(row => {
-      const d = byId[Number(row.dataset.fixture)];
-      row.querySelector(".ph").value = d ? d.home_pred : "";
-      row.querySelector(".pa").value = d ? d.away_pred : "";
-      if (d) filled++;
-    });
-    msg.className = "msg ok"; msg.textContent = filled ? `Loaded ${filled} saved pick(s).` : "No saved picks for upcoming games.";
-  });
-
-  saveBtn.addEventListener("click", async () => {
-    const msg = document.getElementById("predMsg");
-    const player = document.getElementById("player").value;
-    const pin = document.getElementById("pin").value;
-    if (!pin) { msg.className = "msg err"; msg.textContent = "Enter the PIN."; return; }
-
-    const jobs = [];
-    document.querySelectorAll(".pred-row").forEach(row => {
-      const h = row.querySelector(".ph").value, a = row.querySelector(".pa").value;
-      if (h === "" || a === "") return;
-      jobs.push({ id: Number(row.dataset.fixture), h: Number(h), a: Number(a) });
-    });
-    if (jobs.length === 0) { msg.className = "msg err"; msg.textContent = "Enter at least one score."; return; }
-
-    saveBtn.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
-    let ok = 0; const errors = [];
-    for (const j of jobs) {
-      const { error } = await db.rpc("submit_prediction", {
-        p_player: player, p_pin: pin, p_fixture_id: j.id, p_home: j.h, p_away: j.a,
-      });
-      if (error) errors.push(error.message || "error"); else ok++;
+  function luminance(hex) {
+    const n = parseInt(String(hex).replace("#", ""), 16) || 0;
+    const lin = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  }
+  /** Dark ink or white: whichever has the higher contrast on the colour. */
+  function inkOn(hex) {
+    const l = luminance(hex);
+    return (l + 0.05) / (luminance(INK) + 0.05) >= 1.05 / (l + 0.05) ? INK : "#FFFFFF";
+  }
+  const lookOf = player => PLAYER_LOOK[player] || DEFAULT_LOOK;
+  const lookStyle = player => `--tok:${lookOf(player).colour};--tok-ink:${inkOn(lookOf(player).colour)}`;
+  const face = player => art("0 0 48 48", faceMarkup(lookOf(player)), { class: "face" });
+  function token(player, mood) {
+    return h("span", { class: "tok", "data-mood": mood || "ok", style: lookStyle(player), "aria-hidden": "true" }, face(player));
+  }
+  function podIcon(count) {
+    const n = Math.max(2, Math.min(4, count));
+    const r = n > 3 ? 3.6 : n > 2 ? 4.4 : 5.4;
+    let peas = "";
+    for (let i = 0; i < n; i++) {
+      const cx = 22 + (i - (n - 1) / 2) * (24 / n + 3);
+      peas += `<circle cx="${cx.toFixed(1)}" cy="12" r="${r}" fill="#A6E86B" stroke="#14221B" stroke-width="1.5"/>`;
     }
-    saveBtn.disabled = false;
-    if (errors.length === 0) { msg.className = "msg ok"; msg.textContent = `Saved ${ok} prediction(s). Good luck.`; }
-    else { msg.className = "msg err"; msg.textContent = `Saved ${ok}; ${errors.length} failed: ${[...new Set(errors)].join("; ")}`; }
-  });
-}
-
-// ---------- shell ----------
-const VIEWS = { table: tableView, predict: predictView, results: resultsView };
-
-function setTab(tab) {
-  if (!VIEWS[tab]) return;
-  activeTab = tab;
-  document.querySelectorAll(".tab").forEach(b => {
-    const on = b.dataset.tab === tab;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", String(on));
-  });
-  const view = document.getElementById("view");
-  if (!state) return;
-  view.innerHTML = VIEWS[tab]();
-  if (tab === "predict") wirePredict();
-  if (tab === "table") wireTable();
-}
-
-function fmtDate(iso) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  // Format in UTC so the configured calendar date doesn't shift by viewer timezone.
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d);
-}
-
-function renderMeta() {
-  document.getElementById("startDate").textContent = fmtDate(state.window_start);
-  document.getElementById("endDate").textContent = fmtDate(state.window_end);
-  const pct = state.total > 0 ? Math.round((state.played / state.total) * 100) : 0;
-  document.getElementById("progressFill").style.width = pct + "%";
-  document.getElementById("progressLabel").textContent =
-    state.total > 0 ? `${state.played} of ${state.total} games · ${pct}%` : "Not started";
-  document.getElementById("updated").textContent = "Updated " + fmtRelative(state.updated_at);
-  const foot = document.getElementById("season-foot");
-  if (foot) foot.textContent = state.season_label ? `Season ${state.season_label}` : "";
-}
-
-async function init() {
-  try {
-    const res = await fetch("./state.json", { cache: "no-store" });
-    if (!res.ok) throw new Error("state.json " + res.status);
-    state = await res.json();
-    renderMeta();
-    setTab(activeTab);
-  } catch (e) {
-    document.getElementById("view").innerHTML =
-      `<div class="empty-state">Couldn't load state.json — run the build once.</div>`;
+    return art("0 0 44 24", `<path d="M2 12Q22-5 42 12Q22 29 2 12z" fill="#3E8E2E" stroke="#14221B" stroke-width="2" stroke-linejoin="round"/>${peas}`);
   }
-}
+  function doorIcon(open) {
+    return art("0 0 44 24", open
+      ? '<ellipse cx="22" cy="16" rx="17" ry="6.5" fill="#1D130C" stroke="#14221B" stroke-width="2"/><path d="M7 13.5L4 2.5h17l-2 8.5" fill="#D9A05B" stroke="#14221B" stroke-width="2" stroke-linejoin="round"/>'
+      : '<rect x="5" y="8" width="34" height="12" rx="2.5" fill="#D9A05B" stroke="#14221B" stroke-width="2"/><path d="M22 8v12" stroke="#14221B" stroke-width="2"/><circle cx="28" cy="14" r="1.8" fill="#14221B"/>');
+  }
 
-document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
-init();
+  function findFixture(m, id) {
+    for (const gw of m.gameweeks) {
+      const f = gw.fixtures.find(x => x.id === id);
+      if (f) return f;
+    }
+    return null;
+  }
+  /** Two statuses only, straight from the model: row.nbk (bottom on points, ties share it) or row.crown (everyone else). */
+  const crownMark = () => [art("0 0 28 20", CROWN, { class: "crown-ico" }), h("span", { class: "sr-only" }, "(crown)")];
+
+  // --- the scene: persistent DOM. Every move is a transform (or opacity), so it stays cheap on a phone ---
+  const scene = { key: null, el: null, spots: {}, tokens: {}, plinths: {}, doors: [], cavs: [], shown: false };
+  const flag = (el, name, on) => { if (on) el.setAttribute(name, ""); else el.removeAttribute(name); };
+
+  function ensureScene(m) {
+    const key = m.players.join("\u0001");
+    if (scene.key === key) return;
+    Object.assign(scene, { key, el: $("#scene"), spots: {}, tokens: {}, plinths: {}, doors: [], cavs: [], shown: false });
+    scene.signText = h("span");
+    scene.sign = h("div", { class: "sc-sign" }, h("div", { class: "sc-sign-board" }, h("b", {}, "NBK ↓"), scene.signText));
+    scene.pod = h("div", { class: "sc-pod" }, art("0 0 100 40", POD, { preserveAspectRatio: "none" }));
+    const kids = [h("div", { class: "sc-crowd" })];
+    for (const player of m.players) {
+      scene.plinths[player] = h("div", { class: "sc-plinth" }, h("div", { class: "sc-plinth-in" }, h("b"), h("small", {}, "pts")));
+      kids.push(scene.plinths[player]);
+    }
+    kids.push(h("div", { class: "sc-soil" }));
+    m.players.forEach((_, i) => {
+      scene.cavs.push(h("div", { class: "sc-cav", style: `--x:${i}` }));
+      kids.push(scene.cavs[i]);
+    });
+    kids.push(scene.sign, h("div", { class: "sc-grass" }));
+    m.players.forEach((_, i) => {
+      scene.doors.push(h("div", { class: "sc-door", style: `--x:${i}` }, h("i", { class: "sc-flap l" }), h("i", { class: "sc-flap r" })));
+      kids.push(scene.doors[i]);
+    });
+    kids.push(scene.pod);
+    for (const player of m.players) {
+      scene.tokens[player] = h("span", { class: "sc-token tok", "data-mood": "ok" },
+        face(player), art("0 0 28 20", CROWN, { class: "sc-crown" }), h("span", { class: "sc-pts" }), h("span", { class: "sc-move" }));
+      scene.spots[player] = h("div", { class: "sc-spot", style: lookStyle(player) },
+        h("div", { class: "sc-lift" }, scene.tokens[player], h("span", { class: "sc-name" }, nameOf(player)), h("span", { class: "sc-dust" }, h("i"), h("i"))));
+      kids.push(scene.spots[player]);
+    }
+    scene.el.replaceChildren(...kids);
+  }
+
+  /** Platform heights show points; the crown and trap door only depend on NBK status. */
+  function layout(entries) {
+    const sorted = entries.slice().sort((a, b) => a.order - b.order || a.player.localeCompare(b.player));
+    const n = sorted.length;
+    const standing = sorted.filter(e => e.crown).map(e => e.points);
+    const high = Math.max(...standing);
+    const range = Math.max(1, high - Math.min(...standing));
+    const items = {};
+    const low = new Array(n).fill(false);
+    let podFrom = n, podSpan = 0;
+    sorted.forEach((e, col) => {
+      const down = !!(e.pit || e.stand);
+      const height = down ? 0 : SC.block - Math.round((high - e.points) / range * (SC.block - SC.hMin));
+      low[col] = down;
+      if (e.pit) { podFrom = Math.min(podFrom, col); podSpan++; }
+      items[e.player] = {
+        col, height, lift: e.pit ? SC.pit : SC.soil + height, pit: !!e.pit,
+        door: e.pit ? "open" : e.stand ? "closed" : "none",
+        crown: !!e.crown && !down, mood: e.pit ? "sad" : "ok", points: e.points,
+        top: !down && e.order === 1, move: e.move || 0,
+      };
+    });
+    const first = low.indexOf(true);
+    return {
+      n, items, low, signFrom: first < 0 ? n - 1 : first, signSpan: low.filter(Boolean).length,
+      podFrom: podSpan ? podFrom : n - 1, podSpan, pod: podSpan > 1,
+    };
+  }
+  const finalEntry = r => ({ player: r.player, order: r.rank, points: r.points, pit: r.nbk, crown: r.crown, move: r.movement });
+  const finalLayout = m => layout(m.table.map(finalEntry));
+  const prevLayout = m => layout(m.table.map(r => ({
+    player: r.player, order: r.previousRank, points: r.previousPoints, pit: r.wasNbk, crown: r.wasCrowned,
+  })));
+  /** Final positions, except `fallers` are still standing on a shut trap door. */
+  const standLayout = (m, fallers) => layout(m.table.map(r => {
+    const falling = fallers.includes(r.player);
+    return { ...finalEntry(r), pit: r.nbk && !falling, stand: falling };
+  }));
+  /** Mid-fall: final positions, but the pod doesn't appear around new arrivals until they land. */
+  const dropLayout = (final, mid) => ({ ...final, pod: mid.pod, podFrom: mid.podFrom, podSpan: mid.podSpan });
+
+  function applyScene(lay, instant) {
+    const el = scene.el;
+    if (instant) el.classList.add("no-anim");
+    el.style.setProperty("--n", lay.n);
+    const doors = new Array(lay.n).fill("none");
+    for (const [player, it] of Object.entries(lay.items)) {
+      const spot = scene.spots[player], plinth = scene.plinths[player];
+      if (!spot) continue;
+      spot.style.setProperty("--x", it.col);
+      spot.style.setProperty("--lift", `${it.lift}px`);
+      flag(spot, "data-pit", it.pit);
+      flag(spot, "data-crown", it.crown);
+      scene.tokens[player].dataset.mood = it.mood;
+      $(".sc-pts", spot).textContent = it.points;
+      const move = $(".sc-move", spot);
+      move.hidden = !it.move;
+      if (it.move) move.replaceChildren(moveChip(it.move));
+      plinth.style.setProperty("--x", it.col);
+      plinth.style.setProperty("--drop", `${SC.block - it.height}px`);
+      flag(plinth, "data-top", it.top);
+      $("b", plinth).textContent = it.points;
+      doors[it.col] = it.door;
+    }
+    scene.doors.forEach((door, i) => { door.dataset.state = doors[i] || "none"; });
+    scene.cavs.forEach((cav, i) => {
+      flag(cav, "data-on", lay.low[i]);
+      flag(cav, "data-l", lay.low[i] && !lay.low[i - 1]);
+      flag(cav, "data-r", lay.low[i] && !lay.low[i + 1]);
+    });
+    scene.sign.style.setProperty("--from", lay.signFrom);
+    scene.sign.style.setProperty("--span", Math.max(1, lay.signSpan));
+    flag(scene.sign, "data-off", lay.signSpan === 0);
+    scene.pod.style.setProperty("--from", lay.podFrom);
+    scene.pod.style.setProperty("--span", Math.max(1, lay.podSpan));
+    flag(el, "data-pod", lay.pod);
+    if (instant) {
+      void el.offsetWidth;
+      el.classList.remove("no-anim");
+    }
+  }
+  const setMood = (player, mood) => { scene.tokens[player].dataset.mood = mood; };
+
+  // --- NBK animations: drop through the trap door, climb out, share the pod ---
+  const moment = { playing: false, timers: [], cancelWait: null, autoDone: false };
+  const at = (ms, fn) => moment.timers.push(setTimeout(fn, ms));
+  const nbkKey = m => `${m.nbkChange.fixtureId}:${m.nbkChange.current.slice().sort().join("|")}`;
+
+  /** Text equivalent of the scene, for the live region. */
+  function nbkAnnouncement(m) {
+    const names = m.nbkChange.current;
+    return `NBK: ${listNames(names)}`;
+  }
+  function announce(text) {
+    const el = $("#live");
+    el.textContent = "";
+    setTimeout(() => { el.textContent = text; }, 80);
+  }
+
+  /** Hold the animation until the scene is actually on screen (Table tab open, browser tab visible). */
+  function whenSceneVisible(fn) {
+    let io = null, done = false, onScreen = !("IntersectionObserver" in window);
+    const stop = () => {
+      done = true;
+      if (io) io.disconnect();
+      document.removeEventListener("visibilitychange", check);
+    };
+    function check() {
+      if (done || !onScreen || document.visibilityState !== "visible") return;
+      stop();
+      fn();
+    }
+    if (!onScreen) {
+      io = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting)) { onScreen = true; check(); }
+      }, { threshold: 0.4 });
+      io.observe($("#scene-wrap"));
+    }
+    document.addEventListener("visibilitychange", check);
+    check();
+    return stop;
+  }
+
+  function settleTable(instant) {
+    const m = state.model;
+    if (!m) return;
+    applyScene(finalLayout(m), instant);
+    keepFocus(() => mount($("#classic"), () => buildClassic(m, "current")));
+    syncReplay();
+  }
+
+  function stopMoment(skipped) {
+    moment.timers.forEach(clearTimeout);
+    moment.timers = [];
+    if (moment.cancelWait) { moment.cancelWait(); moment.cancelWait = null; }
+    if (!moment.playing) return;
+    moment.playing = false;
+    for (const spot of Object.values(scene.spots)) spot.classList.remove("spring", "wobble", "falling", "landed");
+    scene.el.classList.remove("bump");
+    settleTable(!!skipped);
+  }
+
+  function rowEffect(players, cls) {
+    for (const row of $$("#classic tr[data-flip]")) {
+      if (players.includes(row.dataset.flip.slice(4))) row.classList.add(cls);
+    }
+  }
+
+  function momentPlan(m) {
+    const c = m.nbkChange;
+    const changed = c.newcomers.length > 0 || c.escaped.length > 0;
+    const fallers = changed ? c.newcomers.slice() : c.current.slice();
+    return { changed, fallers, escapees: changed ? c.escaped.slice() : [], final: finalLayout(m), mid: standLayout(m, fallers) };
+  }
+  /** First frame: the standings before the latest result (or, with no change to show, NBK stood on a shut trap door). */
+  function showStartFrame(m, plan) {
+    applyScene(plan.changed ? prevLayout(m) : plan.mid, true);
+    keepFocus(() => mount($("#classic"), () => buildClassic(m, plan.changed ? "previous" : "current")));
+    syncReplay();
+  }
+
+  /**
+   * Plays the latest NBK change: everyone starts where they were before the last result and
+   * slides to where they are now; whoever escaped springs out of the hole, whoever is newly NBK
+   * drops through the trap door, tied players share the pod. `auto` marks the one-off automatic play.
+   */
+  function startMoment(auto) {
+    const first = state.model;
+    if (!first || !scene.el || !first.nbkChange || !first.nbkChange.current.length) return;
+    stopMoment(true);
+    if (still()) {
+      if (auto) store.set("seenNbk", nbkKey(first));
+      settleTable(true);
+      return;
+    }
+    moment.playing = true;
+    showStartFrame(first, momentPlan(first));
+    moment.cancelWait = whenSceneVisible(() => {
+      const m = state.model;
+      if (!m || !m.nbkChange || !m.nbkChange.current.length) { stopMoment(true); return; }
+      const plan = momentPlan(m);
+      const { fallers, escapees, final, mid } = plan;
+      showStartFrame(m, plan);
+      if (auto) store.set("seenNbk", nbkKey(m));
+      const drop = plan.changed ? 1150 : 500;
+      at(350, () => {
+        for (const p of escapees) scene.spots[p].classList.add("spring");
+        applyScene(mid);
+        flipMount($("#classic"), () => buildClassic(m, "current"));
+      });
+      at(drop, () => {
+        for (const p of fallers) {
+          scene.doors[final.items[p].col].dataset.state = "open";
+          scene.spots[p].classList.add("wobble");
+          setMood(p, "shock");
+        }
+      });
+      at(drop + 340, () => {
+        for (const p of fallers) {
+          scene.spots[p].classList.remove("wobble");
+          scene.spots[p].classList.add("falling");
+        }
+        applyScene(dropLayout(final, mid));
+        for (const p of fallers) setMood(p, "shock");
+      });
+      at(drop + 800, () => {
+        for (const p of fallers) {
+          scene.spots[p].classList.remove("falling");
+          scene.spots[p].classList.add("landed");
+        }
+        applyScene(final);
+        for (const p of fallers) setMood(p, "dizzy");
+        if (fallers.length) scene.el.classList.add("bump");
+        rowEffect(fallers, "thud");
+        rowEffect(escapees, "hop");
+      });
+      at(drop + 1750, () => stopMoment(false));
+    });
+  }
+
+  /** Auto-play once per NBK change per device (and once on a first visit). */
+  function maybePlayMoment() {
+    const m = state.model;
+    if (!m || !m.nbkChange || moment.playing) return;
+    const c = m.nbkChange;
+    if (c.fixtureId == null || !c.current.length) return;
+    const key = nbkKey(m);
+    const seen = store.get("seenNbk");
+    if (seen === key) return;
+    moment.autoDone = true;
+    if (c.newcomers.length || c.escaped.length || seen == null) {
+      announce(nbkAnnouncement(m));
+      startMoment(true);
+    } else store.set("seenNbk", key);
+  }
+
+  // --- classic table ---
+  function moveChip(n) {
+    if (!n) return h("span", { class: "mv" }, icon("dash"), h("span", { class: "sr-only" }, "No change"));
+    const dir = n > 0 ? "up" : "down";
+    return h("span", { class: `mv ${dir}` }, icon(n > 0 ? "up" : "dn", "solid"),
+      h("span", { class: "sr-only" }, `${dir} `), Math.abs(n));
+  }
+
+  function formChips(row) {
+    if (!row.form.length) return null;
+    return h("ul", { class: "form" }, row.form.map(f =>
+      h("li", { class: f.points > 0 ? "up" : null },
+        h("span", { "aria-hidden": "true" }, f.points),
+        h("span", { class: "sr-only" }, `${f.label}: ${plural(f.points, "point")}`))));
+  }
+
+  function nbkBadge(count) {
+    return h("span", { class: "nbk-badge" }, count > 1 ? podIcon(count) : doorIcon(true), "NBK");
+  }
+
+  function colHead(cls, short, long) {
+    return h("th", { role: "columnheader", scope: "col", class: cls },
+      long ? [h("span", { "aria-hidden": "true" }, short), h("span", { class: "sr-only" }, long)] : short);
+  }
+
+  /** mode "previous" = the standings before the latest result (used as the start frame of a moment). */
+  function buildClassic(m, mode) {
+    const prev = mode === "previous";
+    const rows = prev ? m.table.slice().sort((a, b) => a.previousRank - b.previousRank || a.player.localeCompare(b.player)) : m.table;
+    const nbkCount = rows.filter(r => prev ? r.wasNbk : r.nbk).length;
+    return h("table", { class: "lt", role: "table" },
+      h("caption", { class: "sr-only" }, "League table"),
+      h("thead", { role: "rowgroup" }, h("tr", { role: "row" },
+        colHead("c-rank", "#", "Position"), colHead("c-name", "Player"), colHead("c-pts", "Pts", "Points"),
+        colHead("c-ex", "Exact", "Exact scores"), colHead("c-res", "Result", "Correct results"), colHead("c-form", "Form"))),
+      h("tbody", { role: "rowgroup" }, rows.map(r => {
+        const isNbk = prev ? r.wasNbk : r.nbk;
+        const rank = prev ? r.previousRank : r.rank;
+        return h("tr", { role: "row", class: isNbk ? "is-nbk" : rank === 1 ? "is-top" : null, "data-flip": `row:${r.player}` },
+          h("td", { role: "cell", class: "c-rank" }, h("span", { class: "rank" }, rank), !prev && moveChip(r.movement)),
+          h("th", { role: "rowheader", scope: "row", class: "c-name" },
+            token(r.player, isNbk ? "sad" : "ok"),
+            h("span", { class: "c-name-main" },
+              h("span", { class: "pname" }, nameOf(r.player)),
+              isNbk ? nbkBadge(nbkCount) : (prev ? r.wasCrowned : r.crown) && crownMark())),
+          h("td", { role: "cell", class: "c-pts" }, prev ? r.previousPoints : r.points),
+          h("td", { role: "cell", class: "c-ex" }, r.exact),
+          h("td", { role: "cell", class: "c-res" }, r.results),
+          h("td", { role: "cell", class: "c-form" }, r.form.length > 0 && h("span", { class: "form-label", "aria-hidden": "true" }, "Form"), formChips(r)));
+      })));
+  }
+
+  /** The Replay button doubles as Skip while an animation is running. */
+  function syncReplay() {
+    const button = $("#nbk-action");
+    if (!button) return;
+    button.replaceChildren(icon(moment.playing ? "skip" : "play"), moment.playing ? "Skip" : "Replay");
+    button.setAttribute("aria-label", moment.playing ? "Skip animation" : "Replay animation");
+  }
+
+  function buildLeagueFoot(m) {
+    const { finished, total } = m.progress;
+    const share = total ? finished / total : 0;
+    const canReplay = !!m.nbkChange && m.nbkChange.current.length > 0 && !still();
+    return h("div", { class: "progress" },
+      h("div", { class: "progress-row" },
+        h("span", {}, `${finished} of ${plural(total, "game")} played`),
+        canReplay && h("button", { type: "button", class: "btn small quiet", id: "nbk-action", "aria-label": "Replay animation" }, icon("play"), "Replay")),
+      h("div", { class: "progress-bar", "aria-hidden": "true" }, h("i", { style: `--p:${share.toFixed(3)}` })));
+  }
+
+  /** The alternate table only exists once someone has a fun pick, or has missed or voided a gameweek. */
+  function hasAlternate(m) {
+    return m.gameweeks.some(gw =>
+      gw.fixtures.some(f => m.players.some(p => f.picks[p].fun)) ||
+      (gw.deadlinePassed && m.players.some(p => ["missed", "void"].includes(gw.compliance[p].state))));
+  }
+
+  function renderAlternate() {
+    const m = state.model;
+    const on = !!m && hasAlternate(m);
+    if ($("#tab-alternate").hidden === on) {
+      $("#tab-alternate").hidden = !on;
+      syncTabEdges();
+    }
+    mount($("#alternate-body"), () => {
+      if (!on) return null;
+      const bottom = m.funTable.filter(r => r.nbk).length;
+      return h("div", { class: "card table-card" }, h("table", { class: "plain-table" },
+        h("caption", { class: "sr-only" }, "Alternate table"),
+        h("thead", {}, h("tr", {}, colHead("c-rank", "#", "Position"), h("th", { scope: "col" }, "Player"), h("th", { scope: "col" }, "Pts"), h("th", { scope: "col" }, "vs table"))),
+        h("tbody", {}, m.funTable.map(r => h("tr", {},
+          h("td", {}, r.rank),
+          h("th", { scope: "row" }, h("span", { class: "who-cell" },
+            token(r.player, r.nbk ? "sad" : "ok"), nameOf(r.player), r.nbk ? nbkBadge(bottom) : r.crown && crownMark())),
+          h("td", {}, r.points),
+          h("td", {}, r.delta > 0 ? `+${r.delta}` : String(r.delta)))))));
+    });
+    if (!on && state.tab === "alternate") showTab("table");
+    else if (on && tabFromHash() === "alternate" && state.tab !== "alternate") showTab("alternate");
+  }
+
+  function renderTable() {
+    const m = state.model;
+    $("#scene-wrap").hidden = !m;
+    if (!m) {
+      mount($("#live-slot"), () => null);
+      mount($("#classic"), () => state.status === "error"
+        ? h("p", { class: "empty" }, "Table unavailable.")
+        : h("p", { class: "placeholder", "aria-busy": "true" }, "Loading…"));
+      for (const id of ["league-foot", "week-card"]) mount($(`#${id}`), () => null);
+      return;
+    }
+    mount($("#live-slot"), () => m.liveGameweek && h("span", { class: "live-pill" },
+      h("span", { class: "dot pulse", "aria-hidden": "true" }), `Live · ${m.liveGameweek.label}`));
+    ensureScene(m);
+    const gap = (m.table.find(r => r.nbk) || {}).gapToSafety || 0;
+    scene.signText.textContent = gap ? `${plural(gap, "pt")} behind` : "";
+    if (!moment.playing) {
+      applyScene(finalLayout(m), !scene.shown);
+      scene.shown = true;
+      flipMount($("#classic"), () => buildClassic(m, "current"));
+    }
+    mount($("#league-foot"), () => buildLeagueFoot(m));
+    syncReplay();
+    mount($("#week-card"), () => buildWeekCard(m));
+  }
+
+  // ---------- 7. deadline + restrictions: slim strip (always visible) and week card (Table tab) ----------
+  const STATUS = {
+    submitted: { icon: "check", text: "Submitted" },
+    draft: { icon: "pencil", text: "Draft" },
+    missing: { icon: "hourglass", text: "Waiting" },
+  };
+
+  /** Who is restricted in a gameweek, as short text. */
+  function restrictedText(m, gw) {
+    const r = gw.restriction;
+    const prev = m.gameweeks.find(g => g.key === r.fromKey);
+    if (!prev) return "nobody";
+    if (!r.known) return `decided when ${prev.label}'s deadline passes`;
+    return r.players.length ? listNames(r.players) : "nobody";
+  }
+
+  function buildStrip(m) {
+    const gw = m.currentGameweek;
+    const synced = toMs(m.syncedAt);
+    return [
+      h("div", { class: "strip-info" },
+        gw
+          ? [
+            h("p", { class: "strip-main" },
+              h("strong", {}, gw.label),
+              h("span", {}, "Deadline ", timeEl(gw.deadlineUtc)),
+              h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
+            h("p", { class: "strip-sub" },
+              gw.isDeadlineDay && h("span", { class: "tag restricted" }, icon("alert"), "Deadline day"),
+              h("span", {}, `Restricted: ${restrictedText(m, gw)}`)),
+          ]
+          : h("p", { class: "strip-main" }, h("strong", {}, m.gameweeks.length ? "Season complete" : "No fixtures yet")),
+        state.refreshError
+          ? h("p", { class: "strip-status warn" }, icon("alert"), h("span", {}, `Can't refresh. Last loaded ${state.loadedAt ? fmtTime(state.loadedAt) : "earlier"}.`))
+          : h("p", { class: "strip-status" }, synced != null ? h("span", {}, "Updated ", h("span", { "data-ago": synced })) : "Not synced yet")),
+      h("button", { type: "button", class: "btn icon strip-refresh", id: "refresh-btn", "aria-label": "Refresh" }, icon("refresh")),
+    ];
+  }
+
+  function buildWeekCard(m) {
+    const gw = m.currentGameweek;
+    if (!gw) {
+      if (!m.gameweeks.length) return null;
+      const nbk = m.table.filter(r => r.nbk).map(r => r.player);
+      return h("section", { class: "card week-card" },
+        h("h3", {}, "Season complete"),
+        nbk.length > 0 && h("p", {}, `NBK: ${listNames(nbk)}`));
+    }
+    const r = gw.restriction;
+    const prev = m.gameweeks.find(g => g.key === r.fromKey);
+    const pending = prev ? `Decided when ${prev.label}'s deadline passes` : "";
+    const lastText = !prev ? "n/a" : !r.known ? pending
+      : (prev.lastSubmitters || []).length ? listNames(prev.lastSubmitters) : "None recorded";
+    const restricted = !prev ? "Nobody" : !r.known ? pending
+      : r.players.length ? `${listNames(r.players)} — can't submit on deadline day (${fmtDay(gw.deadlineUtc)}) or be last` : "Nobody";
+    return h("section", { class: "card week-card", "aria-labelledby": "week-title" },
+      h("h3", { id: "week-title" }, gw.label, h("span", { class: "week-sub" }, gw.title)),
+      h("p", { class: "deadline" },
+        h("span", { class: "deadline-label" }, "Deadline (UK time)"),
+        h("span", { class: "deadline-when" }, timeEl(gw.deadlineUtc)),
+        h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
+      gw.isDeadlineDay && h("div", { class: "alert warn" }, icon("alert"), h("div", {},
+        h("strong", {}, "Deadline day"),
+        h("p", {}, `Picks lock at ${fmtTime(gw.deadlineUtc)} today.${r.players.length ? ` ${listNames(r.players)} can't submit today (restricted).` : ""}`))),
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, prev ? `Last to submit in ${prev.label}` : "Last to submit"), h("dd", {}, lastText)),
+        h("div", {}, h("dt", {}, "Restricted this week"), h("dd", {}, restricted))),
+      h("ul", { class: "status-list", "aria-label": `${gw.label} submissions` }, m.players.map(p => {
+        const sub = gw.submissions[p];
+        const s = STATUS[sub.status];
+        return h("li", { class: sub.status },
+          h("span", { class: "st-ico" }, icon(s.icon)),
+          h("span", { class: "st-name" }, nameOf(p)),
+          h("span", { class: "st-state" }, s.text, sub.submittedAt ? [" · ", timeEl(sub.submittedAt)] : null,
+            r.players.includes(p) ? " · restricted" : null));
+      })),
+      h("button", { type: "button", class: "btn small", id: "week-predict", "data-predict": gw.key }, `Predict ${gw.label}`));
+  }
+
+  function renderStrip() {
+    const m = state.model;
+    mount($("#strip"), () => m ? buildStrip(m)
+      : state.status === "error" ? h("p", { class: "strip-main" }, "Unavailable")
+        : h("p", { class: "placeholder", "aria-busy": "true" }, "Loading…"));
+  }
+
+  // ---------- 8. predict ----------
+  const CLUB_HUES = {
+    ARS: [2, 78], MUN: [356, 72], TOT: [228, 35], BRE: [10, 82], LIV: [350, 70], MCI: [200, 75], CHE: [222, 75],
+    NEW: [0, 0], FUL: [0, 0], CRY: [268, 55], BOU: [348, 60], BHA: [208, 80], IPS: [224, 70], NOT: [355, 65],
+    SUN: [3, 70], COV: [198, 70], HUL: [36, 90], AVL: [330, 45], WHU: [340, 45], EVE: [220, 70], WOL: [40, 90],
+    LEE: [52, 80], BUR: [335, 50], LEI: [215, 75], SOU: [0, 70],
+  };
+  function crestStyle(tla) {
+    let [hue, sat] = CLUB_HUES[tla] || [null, 60];
+    if (hue == null) {
+      hue = 0;
+      for (const ch of String(tla || "?")) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+    }
+    return `--crest:hsl(${hue}, ${sat}%, 88%);--crest-dark:hsl(${hue}, ${Math.round(sat * 0.6)}%, 26%)`;
+  }
+  function compLabel(f) {
+    if (!f.label) return f.competition;
+    return f.label.toLowerCase().includes(f.competition.toLowerCase()) ? f.label : `${f.competition} · ${f.label}`;
+  }
+
+  const entriesFor = player => (state.entries[player] ||= {});
+  function getEntry(fid) {
+    return (state.player && entriesFor(state.player)[fid]) || { h: null, a: null };
+  }
+  function setEntry(fid, side, value, fillOther) {
+    const all = entriesFor(state.player);
+    const entry = all[fid] || { h: null, a: null };
+    entry[side] = value;
+    const other = side === "h" ? "a" : "h";
+    if (fillOther && value != null && entry[other] == null) entry[other] = 0;
+    if (entry.h == null && entry.a == null) delete all[fid];
+    else all[fid] = entry;
+    store.set("entries", state.entries);
+  }
+  function setPlayer(name) {
+    state.player = name || null;
+    store.set("player", state.player);
+    state.pin = "";
+    state.lastResult = null;
+    state.predictGw = null;
+  }
+
+  /** Open gameweeks, plus any past-deadline one that still has an unlocked fixture (late picks = fun picks). */
+  const predictGws = m => m.gameweeks.filter(g => !g.deadlinePassed || g.fixtures.some(f => !f.locked));
+  function selectedGw(m) {
+    const list = predictGws(m);
+    return list.find(g => g.key === state.predictGw)
+      || (m.currentGameweek && list.find(g => g.key === m.currentGameweek.key))
+      || list[0] || null;
+  }
+
+  function buildWho(m) {
+    const player = state.player;
+    if (!player) {
+      return h("div", { class: "card who" },
+        h("h3", { id: "who-title", tabindex: "-1" }, "Who are you?"),
+        h("p", { class: "muted" }, "Your name is remembered on this device."),
+        h("div", { class: "who-grid", role: "group", "aria-labelledby": "who-title" }, m.players.map((name, i) =>
+          h("button", { type: "button", class: "who-btn", id: `who-${i}`, "data-player": name },
+            token(name, "ok"),
+            h("span", { class: "who-name" }, nameOf(name)),
+            h("span", { class: "who-sub" }, m.hasPin[name] ? "PIN set" : "No PIN yet")))));
+    }
+    if (!m.hasPin[player]) {
+      return h("form", { class: "card pin-setup", id: "pin-setup", novalidate: true },
+        h("h3", { id: "pin-setup-title", tabindex: "-1" }, `Set a PIN for ${nameOf(player)}`),
+        h("p", {}, "You need it to confirm picks. It only stops others submitting for you."),
+        h("div", { class: "field" },
+          h("label", { for: "new-pin" }, "PIN ", h("span", { class: "hint" }, "(4–12 digits)")),
+          h("input", { id: "new-pin", type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: "12", autocomplete: "new-password", enterkeyhint: "next",
+            passwordrules: "required: digit; allowed: digit; minlength: 4; maxlength: 12;", "aria-describedby": "new-pin-error" }),
+          h("p", { class: "field-error", id: "new-pin-error", hidden: true })),
+        h("div", { class: "field" },
+          h("label", { for: "new-pin2" }, "Repeat PIN"),
+          h("input", { id: "new-pin2", type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: "12", autocomplete: "new-password", enterkeyhint: "done",
+            passwordrules: "required: digit; allowed: digit; minlength: 4; maxlength: 12;", "aria-describedby": "new-pin2-error" }),
+          h("p", { class: "field-error", id: "new-pin2-error", hidden: true })),
+        h("button", { type: "submit", class: "btn primary", id: "pin-setup-btn" }, "Set PIN"),
+        h("p", { class: "help" }, `Forgotten PIN: ask ${ADMIN} to reset it. `,
+          h("button", { type: "button", class: "btn quiet", id: "switch-player" }, "Not you? Switch player")));
+    }
+    return h("div", { class: "whoami" },
+      token(player, "ok"),
+      h("p", {}, "Playing as ", h("strong", {}, nameOf(player))),
+      h("button", { type: "button", class: "btn quiet", id: "switch-player" }, "Not you? Switch player"));
+  }
+
+  function buildGwPicker(m) {
+    const list = predictGws(m);
+    const current = m.currentGameweek && m.currentGameweek.key;
+    return h("div", { class: "gw-pick" },
+      h("label", { for: "gw-select" }, "Gameweek"),
+      h("div", { class: "gw-pick-row" },
+        h("button", { type: "button", class: "btn icon", id: "gw-prev", "aria-label": "Previous gameweek" }, icon("left")),
+        h("select", { id: "gw-select" }, list.map(g => h("option", { value: g.key },
+          `${g.label}: ${g.title}${g.key === current ? " (current)" : g.deadlinePassed ? " (late: fun picks only)" : " (provisional)"}`))),
+        h("button", { type: "button", class: "btn icon", id: "gw-next", "aria-label": "Next gameweek" }, icon("right"))));
+  }
+
+  const ADVICE_ICON = { ok: "check", info: "info", warn: "alert", error: "ban" };
+
+  function buildPredictStatus(m, gw) {
+    const player = state.player;
+    const sub = gw.submissions[player];
+    const advice = L.submissionAdvice(m, gw.key, player, now());
+    const isCurrent = !!m.currentGameweek && m.currentGameweek.key === gw.key;
+    const mine = {
+      submitted: ["check", "Submitted", sub.submittedAt ? [timeEl(sub.submittedAt), ". Confirming again resets your submission time."] : null],
+      draft: ["pencil", "Draft", "Not counted until you confirm with your PIN."],
+      missing: ["hourglass", "Not submitted", null],
+    }[sub.status];
+    return [
+      h("div", { class: "gw-brief" },
+        h("h3", {}, gw.label, h("span", { class: "gw-brief-title" }, gw.title),
+          !gw.deadlinePassed && !isCurrent && h("span", { class: "tag provisional" }, "Provisional")),
+        h("p", { class: "deadline-line" }, icon("clock"), "Deadline ", timeEl(gw.deadlineUtc), " UK ·",
+          h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
+        h("p", { class: "deadline-line" }, icon("ban"), `Restricted: ${restrictedText(m, gw)}`)),
+      h("p", { class: `mine ${sub.status}` }, icon(mine[0]), h("span", {}, h("strong", {}, mine[1]), mine[2] && h("small", {}, mine[2]))),
+      (advice.blocked || advice.messages.length > 0) && h("div", { class: `alert ${advice.blocked ? "error" : advice.level}` },
+        icon(advice.blocked ? "ban" : ADVICE_ICON[advice.level] || "info"),
+        h("div", {}, advice.blocked && h("strong", {}, "These picks won't count"), advice.messages.map(text => h("p", {}, text)))),
+    ];
+  }
+
+  function savedTag(saved) {
+    const kinds = { confirmed: ["check", "confirmed"], draft: ["pencil", "draft"], fun: ["ban", "fun pick"] };
+    const [ico, label] = kinds[saved.kind] || kinds.draft;
+    return h("span", { class: "tag" + (saved.kind === "confirmed" ? "" : " fun") }, icon(ico), `Saved: ${scoreText(saved.h, saved.a)} (${label})`);
+  }
+
+  function buildFixtures(m, gw) {
+    const saved = state.saved[state.player] || {};
+    const open = gw.fixtures.filter(f => !f.locked);
+    const lastId = open.length ? `s-${open[open.length - 1].id}-a` : null;
+    const side = (f, key) => {
+      const name = key === "h" ? f.home : f.away;
+      const tla = key === "h" ? f.homeTla : f.awayTla;
+      const id = `s-${f.id}-${key}`;
+      return h("div", { class: "fx-row" },
+        h("label", { class: "club", for: id },
+          h("span", { class: "crest", style: crestStyle(tla), "aria-hidden": "true" }, tla || name.slice(0, 3).toUpperCase()),
+          h("span", {}, name),
+          h("span", { class: "sr-only" }, key === "h" ? " goals (home)" : " goals (away)")),
+        h("div", { class: "stepper" + (f.locked ? " locked" : "") },
+          h("button", { type: "button", class: "step", "data-step": "-1", "data-for": id, "aria-label": `Decrease ${name} score`, disabled: f.locked }, icon("minus")),
+          h("input", {
+            class: "score", id, type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: "2", autocomplete: "off",
+            enterkeyhint: id === lastId ? "done" : "next", placeholder: "–", "data-fid": f.id, "data-side": key, disabled: f.locked,
+          }),
+          h("button", { type: "button", class: "step", "data-step": "1", "data-for": id, "aria-label": `Increase ${name} score`, disabled: f.locked }, icon("plus"))));
+    };
+    return h("ul", { class: "fx-list" }, gw.fixtures.map(f => h("li", { class: "fx", "data-fid": f.id },
+      h("div", { class: "fx-meta" },
+        h("span", {}, compLabel(f)),
+        h("span", { class: "fx-done" }, icon("check"), "Picked"),
+        timeEl(f.kickoffUtc)),
+      side(f, "h"),
+      side(f, "a"),
+      (f.locked || saved[f.id]) && h("p", { class: "fx-note" },
+        f.locked && [icon("lock"), "Locked"],
+        saved[f.id] && savedTag(saved[f.id])))));
+  }
+
+  function buildSubmit() {
+    return h("div", { class: "card submit-box" },
+      h("p", { class: "fill-count", id: "fill-count" }),
+      h("div", { class: "field" },
+        h("label", { for: "pin" }, "PIN"),
+        h("div", { class: "pin-wrap" },
+          h("input", { id: "pin", type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: "12", autocomplete: "current-password", enterkeyhint: "go", "aria-describedby": "pin-help pin-error" }),
+          h("button", { type: "button", class: "btn small", id: "pin-toggle", "aria-pressed": "false" }, "Show")),
+        h("p", { class: "help", id: "pin-help" }, "Enter your PIN to confirm. No PIN = saved as a draft (won't count)."),
+        h("p", { class: "field-error", id: "pin-error", hidden: true })),
+      h("div", { class: "alert error", id: "form-error", role: "alert", hidden: true }, icon("alert"), h("p", { id: "form-error-text" })),
+      h("div", { class: "submit-actions" },
+        h("button", { type: "submit", class: "btn primary big", id: "submit-btn" }, "Save draft"),
+        h("button", { type: "button", class: "btn quiet", id: "load-btn" }, "Load my saved picks")),
+      h("p", { class: "help" }, `Forgotten PIN? Ask ${ADMIN} to reset it.`));
+  }
+
+  const FUN_REASON = {
+    late: "deadline passed",
+    restricted_deadline_day: "restricted, submitted on deadline day",
+  };
+
+  function buildResult(gw) {
+    const r = state.lastResult;
+    if (!r || r.player !== state.player || r.gwKey !== gw.key) return null;
+    const name = id => {
+      const f = gw.fixtures.find(x => x.id === Number(id));
+      return f ? `${f.home} v ${f.away}` : `Fixture ${id}`;
+    };
+    let title, body;
+    if (r.confirmed > 0) {
+      title = `Confirmed: ${plural(r.confirmed, "pick")} for ${gw.label}`;
+      body = r.submittedAt ? ["Submitted ", timeEl(r.submittedAt), "."] : null;
+    } else if (r.mode === "confirmed") {
+      title = "Saved as fun picks";
+      body = "Not counted.";
+    } else {
+      title = `Draft saved: ${plural(r.drafts, "pick")}`;
+      body = "Not counted until you confirm with your PIN.";
+    }
+    return h("div", { class: "card result-card" + (r.confirmed > 0 ? " confirmed" : ""), id: "result-card" },
+      h("h3", { id: "result-title", tabindex: "-1" }, icon(r.confirmed > 0 ? "check" : "pencil"), title),
+      body && h("p", {}, body),
+      r.fun.length > 0 && [
+        h("p", {}, h("strong", {}, "Fun picks (not counted):")),
+        h("ul", {}, r.fun.map(x => h("li", {}, `${name(x.fixture_id)}: ${FUN_REASON[x.reason] || x.reason}`))),
+      ],
+      h("button", { type: "button", class: "btn small", id: "result-dismiss" }, "Dismiss"));
+  }
+
+  function renderPredict() {
+    const m = state.model;
+    const body = $("#predict-body");
+    if (!m) {
+      mount($("#predict-who"), () => panelPlaceholder());
+      body.hidden = true;
+      return;
+    }
+    if (state.player && !m.players.includes(state.player)) setPlayer(null);
+    mount($("#predict-who"), () => buildWho(m));
+    const ready = !!state.player && !!m.hasPin[state.player];
+    const list = predictGws(m);
+    if (state.predictGw && !list.some(g => g.key === state.predictGw)) {
+      state.predictGw = null;
+      if (ready) toast("The deadline for that gameweek has passed.");
+    }
+    const gw = ready ? selectedGw(m) : null;
+    body.hidden = !ready;
+    if (!ready) return;
+    if (!gw) {
+      mount($("#predict-gw"), () => h("p", { class: "empty" }, "No open gameweeks."));
+      for (const id of ["predict-status", "predict-fixtures", "predict-submit", "predict-result"]) mount($(`#${id}`), () => null);
+      return;
+    }
+    mount($("#predict-gw"), () => buildGwPicker(m));
+    mount($("#predict-status"), () => buildPredictStatus(m, gw));
+    mount($("#predict-fixtures"), () => buildFixtures(m, gw));
+    mount($("#predict-submit"), () => buildSubmit());
+    mount($("#predict-result"), () => buildResult(gw));
+    syncPredict();
+  }
+
+  /** Push the user's in-progress state (scores, PIN, selected week, button copy) onto the freshly built DOM. */
+  function syncPredict() {
+    const m = state.model;
+    if (!m || !state.player) return;
+    const gw = selectedGw(m);
+    if (!gw) return;
+    const select = $("#gw-select");
+    if (select) {
+      const list = predictGws(m);
+      const i = list.findIndex(g => g.key === gw.key);
+      if (select.value !== gw.key) select.value = gw.key;
+      $("#gw-prev").disabled = i <= 0;
+      $("#gw-next").disabled = i >= list.length - 1;
+    }
+    let open = 0, filled = 0;
+    for (const card of $$("#predict-fixtures .fx")) {
+      const entry = getEntry(Number(card.dataset.fid));
+      let locked = false;
+      for (const input of $$(".score", card)) {
+        const value = entry[input.dataset.side];
+        const text = value == null ? "" : String(value);
+        if (input.value !== text) input.value = text;
+        if (input.disabled) locked = true;
+      }
+      const done = entry.h != null && entry.a != null;
+      card.classList.toggle("is-filled", done);
+      if (!locked) { open++; if (done) filled++; }
+    }
+    const count = $("#fill-count");
+    if (count) count.textContent = open ? `${filled} of ${open} picked` : "All fixtures locked.";
+    const pin = $("#pin");
+    if (pin && pin.value !== state.pin) pin.value = state.pin;
+    const button = $("#submit-btn");
+    if (button) {
+      const advice = L.submissionAdvice(m, gw.key, state.player, now());
+      const hasPin = state.pin.trim().length > 0;
+      let label = "Confirm picks";
+      if (state.busy) label = "Saving…";
+      else if (!hasPin) label = "Save draft";
+      else if (advice.blocked) label = "Save as fun picks (won't count)";
+      else if (gw.submissions[state.player].status === "submitted") label = "Confirm again";
+      if (button.textContent !== label) button.textContent = label;
+      button.disabled = state.busy || open === 0;
+      $("#load-btn").disabled = state.busy;
+    }
+    const setup = $("#pin-setup-btn");
+    if (setup) setup.disabled = state.busy;
+  }
+
+  function setBusy(on) {
+    state.busy = on;
+    syncPredict();
+    const setup = $("#pin-setup-btn");
+    if (setup) {
+      setup.disabled = on;
+      setup.textContent = on ? "Saving…" : "Set PIN";
+    }
+  }
+
+  function fieldError(input, message) {
+    const box = input && document.getElementById(`${input.id}-error`);
+    if (!box) return;
+    box.textContent = message || "";
+    box.hidden = !message;
+    if (message) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+  function showFormError(message, ids) {
+    const box = $("#form-error");
+    if (!box) return;
+    $("#form-error-text").textContent = message;
+    box.hidden = false;
+    const inputs = (ids || []).map(id => document.getElementById(id)).filter(Boolean);
+    for (const input of inputs) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", "form-error-text");
+    }
+    if (inputs[0]) inputs[0].focus();
+  }
+  function clearFormError() {
+    const box = $("#form-error");
+    if (box) box.hidden = true;
+    for (const input of $$("#predict-fixtures .score[aria-invalid]")) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+    fieldError($("#pin"), null);
+  }
+
+  // --- predict: events ---
+  function onWhoClick(e) {
+    const pick = e.target.closest("[data-player]");
+    if (pick) {
+      setPlayer(pick.dataset.player);
+      render();
+      const m = state.model;
+      const next = m && m.hasPin[state.player] ? $("#gw-select") : $("#new-pin");
+      if (next) next.focus();
+      return;
+    }
+    if (e.target.closest("#switch-player")) {
+      setPlayer(null);
+      render();
+      const title = $("#who-title");
+      if (title) title.focus();
+    }
+  }
+
+  async function onPinSetup(e) {
+    e.preventDefault();
+    if (state.busy || !state.player) return;
+    const first = $("#new-pin"), second = $("#new-pin2");
+    fieldError(first, null);
+    fieldError(second, null);
+    const pin = first.value;
+    if (!/^\d{4,12}$/.test(pin)) {
+      fieldError(first, "PIN must be 4–12 digits.");
+      first.focus();
+      return;
+    }
+    if (second.value !== pin) {
+      fieldError(second, "PINs don't match.");
+      second.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.setPin(state.player, pin);
+      const row = state.board && state.board.players.find(p => p.name === state.player);
+      if (row) row.has_pin = true;
+      state.pin = pin;
+      state.busy = false;
+      toast("PIN set.", "ok");
+      rebuild();
+      const select = $("#gw-select");
+      if (select) select.focus();
+      refresh();
+    } catch (err) {
+      setBusy(false);
+      fieldError(first, describeWriteError(err));
+      first.focus();
+      if (/already set/i.test((err && err.message) || "")) refresh();
+    }
+  }
+
+  function chooseGw(key) {
+    state.predictGw = key;
+    state.lastResult = null;
+    clearFormError();
+    render();
+  }
+  function onGwNav(e) {
+    const step = e.target.closest("#gw-prev") ? -1 : e.target.closest("#gw-next") ? 1 : 0;
+    const m = state.model;
+    if (!step || !m) return;
+    const list = predictGws(m);
+    const current = selectedGw(m);
+    const next = list[list.findIndex(g => g.key === (current && current.key)) + step];
+    if (next) chooseGw(next.key);
+  }
+
+  function bump(input) {
+    if (still()) return;
+    input.classList.remove("bump");
+    void input.offsetWidth;
+    input.classList.add("bump");
+  }
+  function stepScore(input, delta) {
+    const fid = Number(input.dataset.fid), side = input.dataset.side;
+    const current = getEntry(fid)[side];
+    const next = current == null ? (delta > 0 ? 1 : 0) : Math.max(0, Math.min(20, current + delta));
+    setEntry(fid, side, next, true);
+    clearFormError();
+    syncPredict();
+    bump(input);
+  }
+  function onFixtureClick(e) {
+    const button = e.target.closest(".step");
+    if (!button || button.disabled) return;
+    const input = document.getElementById(button.dataset.for);
+    if (input) stepScore(input, Number(button.dataset.step));
+  }
+  const isScore = el => !!el && el.classList && el.classList.contains("score");
+  function onScoreInput(e) {
+    const input = e.target;
+    if (!isScore(input)) return;
+    const digits = input.value.replace(/\D/g, "").slice(0, 2);
+    setEntry(Number(input.dataset.fid), input.dataset.side, digits === "" ? null : Math.min(20, parseInt(digits, 10)), false);
+    clearFormError();
+    syncPredict();
+  }
+  function onScoreChange(e) {
+    const input = e.target;
+    if (!isScore(input)) return;
+    const fid = Number(input.dataset.fid), side = input.dataset.side;
+    const entry = getEntry(fid);
+    if (entry[side] != null && entry[side === "h" ? "a" : "h"] == null) {
+      setEntry(fid, side, entry[side], true);   // a score needs both sides: default the other to 0
+      syncPredict();
+    }
+  }
+  function onScoreKey(e) {
+    const input = e.target;
+    if (!isScore(input)) return;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      stepScore(input, e.key === "ArrowUp" ? 1 : -1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();   // Next / Done on the keypad moves on; it never submits half a form
+      const fields = $$("#predict-fixtures .score:not(:disabled)");
+      const next = fields[fields.indexOf(input) + 1];
+      if (next) next.focus();
+      else input.blur();
+    }
+  }
+  function onScoreFocus(e) {
+    if (isScore(e.target)) { try { e.target.select(); } catch (_) { /* ignore */ } }
+  }
+
+  const digitsOnly = input => {
+    const clean = input.value.replace(/\D/g, "").slice(0, 12);
+    if (input.value !== clean) input.value = clean;
+    return clean;
+  };
+  function onSubmitBoxInput(e) {
+    if (e.target.id !== "pin") return;
+    state.pin = digitsOnly(e.target);
+    fieldError(e.target, null);
+    syncPredict();
+  }
+  function onSubmitBoxClick(e) {
+    const toggle = e.target.closest("#pin-toggle");
+    if (toggle) {
+      const pin = $("#pin");
+      const show = pin.type === "password";
+      pin.type = show ? "text" : "password";
+      toggle.setAttribute("aria-pressed", String(show));
+      toggle.textContent = show ? "Hide" : "Show";
+      return;
+    }
+    if (e.target.closest("#load-btn")) loadSavedPicks();
+  }
+
+  async function loadSavedPicks() {
+    if (state.busy || !state.player) return;
+    clearFormError();
+    const pinInput = $("#pin");
+    const pin = state.pin.trim();
+    if (!pin) {
+      fieldError(pinInput, "Enter your PIN to load saved picks.");
+      pinInput.focus();
+      return;
+    }
+    const player = state.player;
+    setBusy(true);
+    try {
+      const res = await api.myPicks(player, pin);
+      const weight = { confirmed: 3, draft: 2, fun: 1 };
+      const newer = (a, b) => {
+        const ta = toMs(a.updated_at) || 0, tb = toMs(b.updated_at) || 0;
+        return ta !== tb ? ta > tb : (weight[a.kind] || 0) > (weight[b.kind] || 0);
+      };
+      const best = new Map();
+      for (const row of (res && res.picks) || []) {
+        const held = best.get(row.fixture_id);
+        if (!held || newer(row, held)) best.set(row.fixture_id, row);
+      }
+      const mine = entriesFor(player);
+      const saved = (state.saved[player] = {});
+      for (const [fid, row] of best) {
+        mine[fid] = { h: Number(row.home_pred), a: Number(row.away_pred) };
+        saved[fid] = { h: Number(row.home_pred), a: Number(row.away_pred), kind: row.kind };
+      }
+      store.set("entries", state.entries);
+      state.busy = false;
+      toast(best.size ? `Loaded ${plural(best.size, "saved pick")}.` : "No saved picks.", "ok");
+      render();
+    } catch (err) {
+      setBusy(false);
+      const message = describeWriteError(err);
+      if (/pin/i.test((err && err.message) || "")) {
+        fieldError(pinInput, message);
+        pinInput.focus();
+      } else showFormError(message);
+    }
+  }
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    const m = state.model;
+    if (state.busy || !m || !state.player) return;
+    const gw = selectedGw(m);
+    if (!gw) return;
+    clearFormError();
+    const player = state.player;
+    const pin = state.pin.trim();
+    const confirming = pin.length > 0;
+    const open = gw.fixtures.filter(f => !f.locked);
+    const picks = [], half = [], empty = [];
+    for (const f of open) {
+      const entry = getEntry(f.id);
+      if (entry.h != null && entry.a != null) picks.push({ fixture_id: f.id, home: entry.h, away: entry.a });
+      else if (entry.h != null || entry.a != null) half.push(f);
+      else empty.push(f);
+    }
+    const vs = f => `${f.home} v ${f.away}`;
+    const blanks = list => list.flatMap(f => {
+      const entry = getEntry(f.id);
+      return [entry.h == null ? `s-${f.id}-h` : null, entry.a == null ? `s-${f.id}-a` : null].filter(Boolean);
+    });
+    if (!open.length) return showFormError("All fixtures are locked.");
+    if (half.length) return showFormError(`Incomplete score: ${half.map(vs).join(", ")}.`, blanks(half));
+    if (confirming && empty.length) {
+      return showFormError(`To confirm, enter a score for every fixture. Missing: ${empty.map(vs).join(", ")}.`, blanks(empty));
+    }
+    if (!picks.length) return showFormError("Enter at least one score.", blanks(open).slice(0, 1));
+
+    setBusy(true);
+    try {
+      const res = (await api.submitPicks(player, confirming ? pin : null, picks)) || {};
+      const fun = Array.isArray(res.fun) ? res.fun : [];
+      const funIds = new Set(fun.map(x => Number(x.fixture_id)));
+      const saved = (state.saved[player] ||= {});
+      for (const pick of picks) {
+        saved[pick.fixture_id] = {
+          h: pick.home, a: pick.away,
+          kind: funIds.has(pick.fixture_id) ? "fun" : res.mode === "confirmed" ? "confirmed" : "draft",
+        };
+      }
+      const confirmed = Number(res.confirmed) || 0;
+      state.lastResult = {
+        player, gwKey: gw.key, mode: res.mode === "confirmed" ? "confirmed" : "draft",
+        confirmed, drafts: Number(res.drafts) || 0, fun, submittedAt: res.submitted_at || null,
+      };
+      if (res.mode === "confirmed") state.pin = "";
+      state.busy = false;
+      if (confirmed > 0 && fun.length) toast(`${plural(confirmed, "pick")} confirmed, ${fun.length} saved as fun picks (not counted).`, "ok");
+      else if (confirmed > 0) toast(`${plural(confirmed, "pick")} confirmed for ${gw.label}.`, "ok");
+      else if (res.mode === "confirmed") toast("Saved as fun picks (not counted).");
+      else toast("Draft saved (not counted).");
+      if (confirmed > 0) celebrate();
+      await refresh();
+      const title = $("#result-title");
+      if (title) {
+        title.focus({ preventScroll: true });
+        $("#result-card").scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" });
+      }
+    } catch (err) {
+      setBusy(false);
+      const message = describeWriteError(err);
+      const pinInput = $("#pin");
+      if (/pin/i.test((err && err.message) || "") && pinInput) {
+        fieldError(pinInput, message);
+        pinInput.focus();
+      } else showFormError(message);
+      toast(message, "error");
+    }
+  }
+
+  // ---------- 9. gameweeks ----------
+  const GW_STATUS = { open: ["pencil", "Open"], locked: ["lock", "Locked"], live: [null, "Live"], complete: ["check", "Complete"] };
+  function statusBadge(gw) {
+    const [ico, label] = GW_STATUS[gw.status] || GW_STATUS.open;
+    return h("span", { class: `badge ${gw.status}` }, ico ? icon(ico) : h("span", { class: "dot pulse", "aria-hidden": "true" }), label);
+  }
+
+  function fixtureHead(f) {
+    const scored = f.homeScore != null && f.awayScore != null;
+    const when = f.finished ? `${fmtDay(f.kickoffUtc)} · FT` : f.live ? `Live · KO ${fmtTime(f.kickoffUtc)}` : fmtDateTime(f.kickoffUtc);
+    return h("th", { scope: "row" },
+      h("span", { class: "gx" },
+        h("span", {}, f.home), h("b", {}, scored ? f.homeScore : ""),
+        h("span", {}, f.away), h("b", {}, scored ? f.awayScore : "")),
+      h("span", { class: "gx-when" + (f.live ? " live" : "") }, when));
+  }
+
+  function pickCell(f, player, scoring) {
+    const slot = f.picks[player];
+    const pick = slot.shown;
+    if (!pick) return h("span", { class: "pick none" }, h("span", { "aria-hidden": "true" }, "—"), h("span", { class: "sr-only" }, "no pick"));
+    const score = scoreText(pick.home, pick.away);
+    const pts = pick.points;
+    if (slot.shownKind !== "confirmed") {
+      const why = slot.shownKind === "draft" ? "unconfirmed draft"
+        : pick.reason === "restricted_deadline_day" ? "submitted on deadline day while restricted" : "late pick";
+      return h("span", { class: "pick fun" },
+        h("span", { class: "pick-score" }, score),
+        h("span", { class: "tag fun" }, "fun"),
+        h("span", { class: "sr-only" }, `${why}, not counted${pts != null ? `, would have scored ${pts}` : ""}`));
+    }
+    if (!slot.counted) {
+      return h("span", { class: "pick void" },
+        h("span", { class: "pick-score" }, score),
+        h("span", { class: "tag fun" }, "void"),
+        h("span", { class: "sr-only" }, `week void, not counted${pts != null ? `, would have scored ${pts}` : ""}`));
+    }
+    const cls = pts === scoring.exact ? "p3" : pts === scoring.result ? "p1" : "p0";
+    const spoken = pts === scoring.exact ? `exact score, ${plural(pts, "point")}` : pts === scoring.result ? `right result, ${plural(pts, "point")}` : "0 points";
+    return h("span", { class: "pick" },
+      h("span", { class: "pick-score" }, score),
+      pts != null && [h("span", { class: `pts ${cls}`, "aria-hidden": "true" }, pts > 0 ? `+${pts}` : "0"), h("span", { class: "sr-only" }, spoken)]);
+  }
+
+  function buildGrid(m, gw) {
+    return h("div", { class: "grid-wrap" }, h("table", { class: "grid" },
+      h("caption", { class: "sr-only" }, `${gw.label}: everyone's picks and points`),
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Fixture"), m.players.map(p => h("th", { scope: "col" }, token(p, "ok"), nameOf(p))))),
+      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f), m.players.map(p => h("td", {}, pickCell(f, p, m.season.scoring)))))),
+      h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), m.players.map(p => {
+        const how = gw.compliance[p].state;
+        return h("td", {}, h("b", {}, gw.points[p]), (how === "void" || how === "missed") && h("span", { class: "cell-note" }, how));
+      })))));
+  }
+
+  function buildGwNotes(m, gw) {
+    const notes = [];
+    for (const p of m.players) {
+      const c = gw.compliance[p];
+      if (c.state === "missed") notes.push(h("li", { class: "missed" }, icon("x"), h("span", {}, h("strong", {}, nameOf(p)), ": Missed")));
+      else if (c.state === "void") {
+        const why = c.reason === "restricted_deadline_day" ? "submitted on deadline day while restricted" : "restricted and submitted last";
+        notes.push(h("li", { class: "void" }, icon("ban"), h("span", {}, h("strong", {}, nameOf(p)), `: Void — ${why}`)));
+      }
+    }
+    return notes.length ? h("ul", { class: "gw-notes" }, notes) : null;
+  }
+
+  function buildGwBody(m, gw, index, isCurrent) {
+    const prev = m.gameweeks[index - 1], next = m.gameweeks[index + 1];
+    const r = gw.restriction;
+    const last = gw.lastSubmitters || [];
+    const restricted = !prev ? null
+      : !r.known ? `decided when ${prev.label}'s deadline passes`
+        : r.players.length ? `${listNames(r.players)} (last to submit in ${prev.label})` : "nobody";
+    const meta = h("div", { class: "gw-meta" },
+      h("p", {}, icon("clock"), h("strong", {}, "Deadline:"), timeEl(gw.deadlineUtc), "UK",
+        !gw.deadlinePassed && ["·", h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })]),
+      restricted && h("p", {}, icon("ban"), h("strong", {}, "Restricted:"), restricted),
+      gw.deadlinePassed && h("p", {}, icon("hourglass"), h("strong", {}, "Last to submit:"),
+        last.length ? listNames(last) : "none recorded", last.length && next ? `(restricted in ${next.label})` : null));
+
+    if (gw.deadlinePassed) {
+      return [meta, buildGrid(m, gw), buildGwNotes(m, gw),
+        h("p", { class: "legend" },
+          h("span", {}, h("span", { class: "pts p3" }, "+3"), "exact"),
+          h("span", {}, h("span", { class: "pts p1" }, "+1"), "result"),
+          h("span", {}, h("span", { class: "pts p0" }, "0"), "miss"),
+          h("span", {}, h("span", { class: "tag fun" }, "fun"), "not counted"))];
+    }
+    return [
+      meta,
+      h("ul", { class: "gw-status", "aria-label": `Who's in for ${gw.label}` }, m.players.map(p => {
+        const status = gw.submissions[p].status;
+        return h("li", { class: status }, icon(STATUS[status].icon), `${nameOf(p)}: ${STATUS[status].text}`);
+      })),
+      h("ul", { class: "fixture-list" }, gw.fixtures.map(f => h("li", {},
+        h("span", { class: "fl-teams" }, `${f.home} v ${f.away}`),
+        h("span", { class: "fl-when" }, timeEl(f.kickoffUtc)),
+        h("span", { class: "fl-comp" }, compLabel(f))))),
+      h("p", { class: "help" }, "Picks are hidden until the deadline."),
+      h("button", { type: "button", class: "btn small", id: `gwp-${safeId(gw.key)}`, "data-predict": gw.key }, `Predict ${gw.label}`),
+    ];
+  }
+
+  function buildGw(m, gw, index) {
+    const isCurrent = !!m.currentGameweek && m.currentGameweek.key === gw.key;
+    const first = gw.fixtures[0], last = gw.fixtures[gw.fixtures.length - 1];
+    const id = safeId(gw.key);
+    return h("details", { class: "card gw" + (isCurrent ? " is-current" : ""), "data-key": gw.key, id: `gw-${id}` },
+      h("summary", { id: `gws-${id}` },
+        h("h3", { class: "gw-head" },
+          h("span", { class: "gw-num" }, gw.label, statusBadge(gw),
+            isCurrent && h("span", { class: "tag" }, "Current"),
+            !gw.deadlinePassed && !isCurrent && h("span", { class: "tag provisional" }, "Provisional")),
+          h("span", { class: "gw-sub" }, `${gw.title} · ${fmtRange(first.kickoffUtc, last.kickoffUtc)}`)),
+        h("span", { class: "gw-side" }, icon("down", "chev"))),
+      h("div", { class: "gw-body" }, buildGwBody(m, gw, index, isCurrent)));
+  }
+
+  function renderGameweeks() {
+    const m = state.model;
+    if (!m) {
+      mount($("#gw-tools"), () => null);
+      mount($("#gw-list"), () => panelPlaceholder());
+      mount($("#gw-postponed"), () => null);
+      return;
+    }
+    const target = m.currentGameweek || m.liveGameweek || m.gameweeks[m.gameweeks.length - 1];
+    if (!state.openGw) {
+      state.openGw = new Set([m.liveGameweek, m.currentGameweek].filter(Boolean).map(g => g.key));
+      if (!state.openGw.size && target) state.openGw.add(target.key);
+    }
+    mount($("#gw-tools"), () => m.gameweeks.length > 0 && h("div", { class: "gw-tools" },
+      target && h("button", { type: "button", class: "btn small", id: "gw-jump", "data-gw": "jump" }, `Jump to ${target.label}`),
+      h("button", { type: "button", class: "btn small", id: "gw-open-all", "data-gw": "open" }, "Open all"),
+      h("button", { type: "button", class: "btn small", id: "gw-close-all", "data-gw": "close" }, "Close all")));
+    mount($("#gw-list"), () => m.gameweeks.length
+      ? h("div", { class: "gw-list" }, m.gameweeks.map((gw, i) => buildGw(m, gw, i)))
+      : h("p", { class: "empty" }, "No gameweeks yet."));
+    mount($("#gw-postponed"), () => m.postponed.length > 0 && h("section", { class: "card postponed", "aria-labelledby": "pp-title" },
+      h("h3", { id: "pp-title" }, "Postponed / unscheduled"),
+      h("ul", { class: "fixture-list" }, m.postponed.map(f => h("li", {},
+        h("span", { class: "fl-teams" }, `${f.home} v ${f.away}`),
+        h("span", { class: "fl-when" }, "Date to be confirmed"),
+        h("span", { class: "fl-comp" }, f.group_label || f.competition || ""))))));
+    syncGameweeks();
+  }
+  function syncGameweeks() {
+    for (const details of $$("#gw-list details")) {
+      const want = state.openGw.has(details.dataset.key);
+      if (details.open !== want) details.open = want;
+    }
+  }
+  function onGwTools(e) {
+    const button = e.target.closest("[data-gw]");
+    const m = state.model;
+    if (!button || !m) return;
+    const action = button.dataset.gw;
+    if (action === "open") state.openGw = new Set(m.gameweeks.map(g => g.key));
+    else if (action === "close") state.openGw = new Set();
+    else {
+      const target = m.currentGameweek || m.liveGameweek || m.gameweeks[m.gameweeks.length - 1];
+      if (!target) return;
+      state.openGw.add(target.key);
+      syncGameweeks();
+      const summary = document.getElementById(`gws-${safeId(target.key)}`);
+      if (summary) {
+        summary.scrollIntoView({ block: "start", behavior: still() ? "auto" : "smooth" });
+        summary.focus({ preventScroll: true });
+      }
+      return;
+    }
+    syncGameweeks();
+  }
+
+  // ---------- 10. stats ----------
+  function buildPlayerCard(m, row) {
+    const s = m.stats.perPlayer[row.player];
+    const dash = "—";
+    const nice = text => String(text).replace("-", "–");
+    const pair = (label, value, wide) => [h("dt", { class: wide ? "wide" : null }, label), h("dd", { class: wide ? "wide" : null }, value)];
+    return h("li", { class: "card pcard" },
+      h("div", { class: "pcard-head" },
+        token(row.player, "ok"),
+        h("div", {}, h("h4", {}, nameOf(row.player)), h("p", { class: "who-cell" }, plural(row.points, "pt"), row.nbk ? nbkBadge(m.nbkChange.current.length) : row.crown && crownMark()))),
+      h("dl", {},
+        pair("Correct result", s.finishedPicks ? `${s.accuracyPct}% (${s.correctResults} of ${s.finishedPicks})` : dash),
+        pair("Exact scores", s.exact),
+        pair("Avg goals predicted", s.avgGoalsPredicted != null ? `${s.avgGoalsPredicted}${m.stats.actualAvgGoals != null ? ` (actual ${m.stats.actualAvgGoals})` : ""}` : dash),
+        pair("Draws predicted", s.picks ? `${s.drawPct}%` : dash),
+        pair("Most picked score", s.favouriteScore ? `${nice(s.favouriteScore.score)} ×${s.favouriteScore.times}` : dash),
+        pair("Against the majority", s.picks ? `${s.contrarianPct}%` : dash),
+        pair("Scoring streak", `${s.currentStreak} (best ${s.longestStreak})`),
+        pair("Times submitted last", s.submittedLast),
+        pair("Avg time before deadline", s.avgHoursEarly != null ? `${s.avgHoursEarly}h` : dash),
+        s.bestClub && pair("Best club", `${s.bestClub.name} (${s.bestClub.ppg} pts/game)`),
+        s.worstClub && pair("Worst club", `${s.worstClub.name} (${s.worstClub.ppg} pts/game)`),
+        s.biggestMiss && pair("Biggest miss", `${nice(s.biggestMiss.pick)} for ${s.biggestMiss.home} v ${s.biggestMiss.away} (finished ${nice(s.biggestMiss.actual)})`, true)));
+  }
+
+  function buildStats(m) {
+    const s = m.stats;
+    if (!s.sampleSize && !s.headlines.length) return h("p", { class: "empty" }, "No stats yet. They appear after the first result.");
+    const small = s.sampleSize < m.players.length * 4;
+    const headlines = s.headlines;
+    const pairs = s.pairs.filter(p => p.games > 0).sort((a, b) => b.sameResultPct - a.sameResultPct || b.sameScorePct - a.sameScorePct);
+    const block = (id, title, ...kids) => h("section", { class: "stats-block", "aria-labelledby": id }, h("h3", { id }, title), kids);
+    return [
+      small && h("p", { class: "alert info" }, icon("info"),
+        h("span", {}, s.sampleSize ? `Small sample: ${plural(s.sampleSize, "scored pick")} so far.` : "Small sample: no results yet.")),
+      headlines.length > 0 && block("st-head", "Headlines",
+        h("ul", { class: "headlines" }, headlines.map(x => h("li", { class: `card headline ${x.tone || ""}`.trim() },
+          h("span", { class: "h-emoji", "aria-hidden": "true" }, x.emoji),
+          h("span", { class: "h-title" }, x.title),
+          h("span", { class: "h-text" }, relabel(x.text)))))),
+      block("st-clubs", "Club backing",
+        h("div", { class: "card table-card" }, h("table", { class: "matrix" },
+          h("caption", {}, "Share of confirmed picks backing each club to win."),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Player"), m.season.tracked.map(tla => h("th", { scope: "col" }, m.clubNames[tla] || tla)))),
+          h("tbody", {}, m.players.map(p => h("tr", {}, h("th", { scope: "row" }, h("span", { class: "who-cell" }, token(p, "ok"), nameOf(p))), m.season.tracked.map(tla => {
+            const t = (s.clubBacking[p] || {})[tla];
+            if (!t || !t.picks) return h("td", {}, h("span", { "aria-hidden": "true" }, "—"), h("span", { class: "sr-only" }, "no picks"));
+            return h("td", {}, h("b", {}, `${t.winPct}%`), h("span", { class: "of" }, `${t.win} of ${t.picks}`),
+              h("span", { class: "meter", "aria-hidden": "true" }, h("i", { style: `width:${t.winPct}%` })));
+          }))))))),
+      block("st-players", "Players", h("ul", { class: "pcards" }, m.table.map(row => buildPlayerCard(m, row)))),
+      pairs.length > 0 && block("st-pairs", "Agreement",
+        h("div", { class: "card table-card" }, h("table", { class: "plain-table" },
+          h("caption", {}, "How often two players picked the same result or score."),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Pair"), h("th", { scope: "col" }, "Same result"), h("th", { scope: "col" }, "Same score"))),
+          h("tbody", {}, pairs.map(p => h("tr", {}, h("th", { scope: "row" }, `${nameOf(p.a)} & ${nameOf(p.b)}`),
+            h("td", {}, `${p.sameResultPct}% (${p.sameResult} of ${p.games})`),
+            h("td", {}, `${p.sameScorePct}% (${p.sameScore} of ${p.games})`))))))),
+    ];
+  }
+  function renderStats() {
+    const m = state.model;
+    mount($("#stats-body"), () => m ? buildStats(m) : panelPlaceholder());
+  }
+
+  // ---------- 11. rules example, tabs, toasts, confetti ----------
+  function renderRulesExample() {
+    const m = state.model;
+    if (!m) return;
+    const squad = listNames(m.players);
+    if ($("#rules-players").textContent !== squad) $("#rules-players").textContent = squad;
+    const gw = m.currentGameweek;
+    if (!gw || gw.number < 2) return;
+    const before = `Week ${gw.number - 1}`;
+    const r = gw.restriction;
+    const day = fmtDay(gw.deadlineUtc);
+    const tail = `in ${gw.label} (deadline ${fmtDateTime(gw.deadlineUtc)})`;
+    const text = r.known && r.players.length
+      ? `${listNames(r.players)} submitted last in ${before}, so ${tail} ${r.players.length > 1 ? "they" : nameOf(r.players[0])} can't submit on ${day} and can't be the last to submit.`
+      : `If ${nameOf(m.players[0])} submits last in ${before}, then ${tail} ${nameOf(m.players[0])} can't submit on ${day} and can't be the last to submit.`;
+    if ($("#rules-example").textContent !== text) $("#rules-example").textContent = text;
+  }
+
+  const TABS = ["table", "predict", "gameweeks", "stats", "rules", "alternate"];
+  const tabFromHash = () => location.hash.replace(/^#/, "").toLowerCase();
+  const tabAvailable = name => TABS.includes(name) && !$(`#tab-${name}`).hidden;
+  function showTab(name, focus) {
+    const tab = tabAvailable(name) ? name : "table";
+    const changed = tab !== state.tab;
+    state.tab = tab;
+    for (const t of TABS) {
+      const on = t === tab;
+      const button = $(`#tab-${t}`);
+      button.setAttribute("aria-selected", String(on));
+      button.tabIndex = on ? 0 : -1;
+      $(`#panel-${t}`).hidden = !on;
+    }
+    if (focus) $(`#tab-${tab}`).focus();
+    revealTab(tab);
+    if (!changed) return;
+    // if the tab bar is stuck to the top, bring the new panel's start up underneath it
+    const bar = $("#tabs");
+    if (bar.getBoundingClientRect().top <= 1) {
+      const top = $(`#panel-${tab}`).getBoundingClientRect().top + window.scrollY - bar.offsetHeight - 4;
+      if (window.scrollY > top) window.scrollTo(0, Math.max(0, top));
+    }
+  }
+  /** Keep the selected tab in view when the tab row scrolls sideways, and show which edges have more. */
+  function syncTabEdges() {
+    const list = $("#tabs [role='tablist']");
+    const more = list.scrollWidth - list.clientWidth;
+    list.parentElement.classList.toggle("can-left", list.scrollLeft > 2);
+    list.parentElement.classList.toggle("can-right", list.scrollLeft < more - 2);
+  }
+  function revealTab(name) {
+    const list = $("#tabs [role='tablist']");
+    const button = $(`#tab-${name}`);
+    const left = button.offsetLeft, right = left + button.offsetWidth;
+    if (left < list.scrollLeft + 28) list.scrollLeft = Math.max(0, left - 28);
+    else if (right > list.scrollLeft + list.clientWidth - 28) list.scrollLeft = right - list.clientWidth + 28;
+    syncTabEdges();
+  }
+  function goTab(name) {
+    showTab(name);
+    if (tabFromHash() !== state.tab) location.hash = state.tab;
+  }
+  function goPredict(gwKey) {
+    state.predictGw = gwKey;
+    state.lastResult = null;
+    render();
+    goTab("predict");
+    const target = $("#gw-select") || $("#who-title") || $("#pin-setup-title");
+    if (target) target.focus();
+  }
+  function onTabKey(e) {
+    const list = TABS.filter(tabAvailable);
+    const i = list.indexOf(state.tab);
+    const next = e.key === "ArrowRight" ? list[(i + 1) % list.length]
+      : e.key === "ArrowLeft" ? list[(i + list.length - 1) % list.length]
+        : e.key === "Home" ? list[0] : e.key === "End" ? list[list.length - 1] : null;
+    if (!next) return;
+    e.preventDefault();
+    history.replaceState(null, "", `#${next}`);
+    showTab(next, true);
+  }
+
+  function toast(message, tone) {
+    const box = $("#toasts");
+    const close = h("button", { type: "button", class: "toast-close", "aria-label": "Dismiss" }, icon("x"));
+    const el = h("div", { class: "toast" + (tone ? ` ${tone}` : ""), role: tone === "error" ? "alert" : null }, h("span", {}, message), close);
+    close.addEventListener("click", () => el.remove());
+    box.append(el);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => el.remove(), tone === "error" ? 9000 : 6000);
+  }
+
+  function celebrate() {
+    if (still()) return;
+    const colours = ["#FFD23F", "#A374FF", "#F26522", "#E0435F", "#4D86E8", "#FFFFFF"];
+    const layer = h("div", { class: "confetti", "aria-hidden": "true" });
+    const rand = (min, max) => min + Math.random() * (max - min);
+    for (let i = 0; i < 44; i++) {
+      layer.append(h("i", {
+        style: `--x:${rand(0, 100).toFixed(1)}%;--c:${colours[i % colours.length]};--d:${rand(1.6, 2.8).toFixed(2)}s;` +
+          `--w:${rand(0, 0.35).toFixed(2)}s;--sx:${rand(-80, 80).toFixed(0)}px;--r:${rand(-450, 450).toFixed(0)}deg`,
+      }));
+    }
+    document.body.append(layer);
+    setTimeout(() => layer.remove(), 3600);
+  }
+
+  // ---------- 12. boot ----------
+  function retry() {
+    state.status = "loading";
+    state.loadError = null;
+    render();
+    refresh();
+  }
+  async function manualRefresh() {
+    await refresh();
+    if (state.status !== "ready") return;
+    toast(state.refreshError ? "Refresh failed." : "Up to date.", state.refreshError ? "error" : "ok");
+  }
+
+  function onTableClick(e) {
+    if (e.target.closest("#nbk-action")) {
+      if (moment.playing) stopMoment(true);
+      else startMoment(false);
+      return;
+    }
+    const predict = e.target.closest("[data-predict]");
+    if (predict) goPredict(predict.dataset.predict);
+  }
+
+  function bind() {
+    $("#panel-table").addEventListener("click", onTableClick);
+    $("#strip").addEventListener("click", e => { if (e.target.closest("#refresh-btn")) manualRefresh(); });
+    $("#load-error").addEventListener("click", e => { if (e.target.closest("#retry-btn")) retry(); });
+
+    const who = $("#predict-who");
+    who.addEventListener("click", onWhoClick);
+    who.addEventListener("submit", onPinSetup);
+    who.addEventListener("input", e => {
+      if (e.target.id !== "new-pin" && e.target.id !== "new-pin2") return;
+      digitsOnly(e.target);
+      fieldError(e.target, null);
+    });
+    $("#predict-gw").addEventListener("change", e => { if (e.target.id === "gw-select") chooseGw(e.target.value); });
+    $("#predict-gw").addEventListener("click", onGwNav);
+    const fixtures = $("#predict-fixtures");
+    fixtures.addEventListener("click", onFixtureClick);
+    fixtures.addEventListener("input", onScoreInput);
+    fixtures.addEventListener("change", onScoreChange);
+    fixtures.addEventListener("keydown", onScoreKey);
+    fixtures.addEventListener("focusin", onScoreFocus);
+    $("#predict-form").addEventListener("submit", onSubmit);
+    $("#predict-submit").addEventListener("input", onSubmitBoxInput);
+    $("#predict-submit").addEventListener("click", onSubmitBoxClick);
+    $("#predict-result").addEventListener("click", e => {
+      if (!e.target.closest("#result-dismiss")) return;
+      state.lastResult = null;
+      render();
+      const button = $("#submit-btn");
+      if (button) button.focus();
+    });
+
+    $("#gw-tools").addEventListener("click", onGwTools);
+    $("#gw-list").addEventListener("toggle", e => {
+      const details = e.target;
+      if (!state.openGw || !details.dataset || !details.dataset.key) return;
+      if (details.open) state.openGw.add(details.dataset.key);
+      else state.openGw.delete(details.dataset.key);
+    }, true);
+    $("#gw-list").addEventListener("click", e => {
+      const button = e.target.closest("[data-predict]");
+      if (button) goPredict(button.dataset.predict);
+    });
+
+    const tablist = $("#tabs [role='tablist']");
+    tablist.addEventListener("click", e => {
+      const tab = e.target.closest("[role='tab']");
+      if (tab) goTab(tab.dataset.tab);
+    });
+    tablist.addEventListener("keydown", onTabKey);
+    tablist.addEventListener("scroll", syncTabEdges, { passive: true });
+    window.addEventListener("resize", syncTabEdges);
+    window.addEventListener("hashchange", () => {
+      const name = tabFromHash();
+      if (tabAvailable(name)) showTab(name);
+    });
+
+    // iOS freezes timers in the background and restores pages from the back/forward cache
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+    window.addEventListener("pageshow", e => { if (e.persisted) wake(); });
+    window.addEventListener("online", () => refresh());
+  }
+
+  function boot() {
+    bind();
+    showTab(tabFromHash());
+    if (!L) {
+      state.status = "error";
+      state.loadError = { title: "The page didn't load fully", text: "Check your connection and reload.", detail: "logic.js is missing." };
+      render();
+      return;
+    }
+    render();
+    refresh();
+    setInterval(tick, 1000);
+    setInterval(() => { if (state.board) rebuild(); }, 30000);
+    setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 60000);
+  }
+
+  boot();
+})();

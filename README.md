@@ -1,43 +1,72 @@
-# NBK League — Football Score Predictor
+# NBK Challenge: Football Score Predictor
 
-A free, mostly-static site where 4 players predict the scorelines of every game involving
-**Man Utd, Arsenal, Brentford and Tottenham** — Premier League (automatic) plus FA Cup and
-Carabao Cup ties (added by hand). A live league table ranks them; **last place is "NBK"**.
+Four players predict the score of every **Premier League, FA Cup and Carabao Cup** game involving
+**Man Utd, Arsenal, Brentford and Spurs**. Everyone on the lowest total
+is **NBK (Negative Ball Knowledge)**. Everyone above that total gets the same crown. League
+positions update after each result. Equal totals share a position.
+If everyone is level, including at zero, everyone is NBK.
 
-- **3 pts** for an exact score, **1 pt** for the correct result (W/D/L), 0 otherwise.
-- Predictions are entered on the page and stored in a free **Supabase** database; they **lock at
-  kickoff** (enforced server-side).
-- A daily **GitHub Action** pulls PL results from **football-data.org**, merges any manual cup
-  games, recomputes the table, and redeploys to **GitHub Pages**. Laptop can be off.
+Form shows the last three completed gameweek totals, oldest first. Arrows compare league
+positions before and after the latest finished match.
+
+The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
+
+## Rules
+- **Scoring:** 3 points for the exact score, 1 for the right result (win/draw/loss), 0 otherwise.
+  Cup ties are scored on the **90-minute score**, so extra time and penalties don't count.
+- **Gameweeks:** these follow the Premier League matchweeks. A weekend with cup ties but no
+  Premier League games (e.g. FA Cup 3rd round) is its own gameweek. A midweek cup tie joins the
+  gameweek before it. A rearranged PL game counts in the gameweek it's actually played in.
+- **Deadline:** **17:00 UK time the day before the gameweek's first game**. Picks saved after that
+  don't count, but they're kept as "fun" picks in a separate just-for-fun table. Once a deadline
+  has passed it doesn't move. If a game is later moved into that gameweek, its own deadline is
+  17:00 the day before it kicks off.
+- **The last-submitter rule:** whoever submitted last in a gameweek (or didn't submit at all)
+  can't submit **last** or **on deadline day** the following gameweek. Breaking this rule means
+  that player scores 0 for the week. The page shows who is restricted each week.
+- **PIN:** the first time you use the page you set a PIN. Your picks only count once you confirm
+  them with your PIN. Without a PIN they're saved as a draft, which never counts.
+- Picks stay hidden until the deadline. Anyone can see who has submitted, saved a draft or done
+  nothing.
 
 ## How it works
 ```
-football-data.org (PL)  +  data/manual_fixtures.json (cups) ─► daily GitHub Action (Python)
-    fetch PL + merge cups → upsert fixtures to Supabase → read locked predictions →
-    score (3/1/0) → write state.json → deploy to Pages
-Page: reads state.json (table + scorecards) · prediction form → Supabase RPC (PIN + kickoff lock)
+football-data.org (PL) + data/manual_fixtures.json (cups)
+        │  GitHub Action every 15 min: scripts/sync.py
+        ▼
+Supabase: gameweeks, fixtures (live scores), picks, submissions, players (PIN hashes)
+        │  get_board / submit_picks / set_pin / my_picks RPCs
+        ▼
+GitHub Pages (index.html + app.js + logic.js): the table, rules, Predict, Gameweeks, Stats
 ```
-No free feed covers the English domestic cups, so FA Cup / Carabao games are added by hand in
-`data/manual_fixtures.json` — only a handful of games across the season. That same file can also
-override a Premier League score the feed gets wrong.
+- `scripts/gameweeks.py` turns the season's fixtures into gameweeks, deadlines and per-game locks.
+- `logic.js` is the rules engine (scoring, table, NBK, the last-submitter rule, stats). The page
+  runs it on live data, so the table updates as soon as a result syncs.
+- The database enforces the deadline: anything saved after it becomes a fun pick. It also turns a
+  restricted player's deadline-day picks into fun picks.
+
+No free feed covers the English cups, so FA Cup and Carabao Cup ties are typed into
+`data/manual_fixtures.json`. The instructions are inside the file, and DEPLOYMENT.md covers it too.
 
 ## Local development
 ```powershell
 pip install -r requirements.txt
-# Offline run using the sample data (no API key / Supabase needed):
-python scripts/build_state.py --out state.json --fixtures test/fixtures.json --predictions test/predictions.json
-# Backfill from parsed WhatsApp scorecards and the public Supabase PL fixtures:
-python scripts/build_scorecard_state.py --out state.json
+python -m unittest discover -s test -p "test_*.py"   # gameweek mapping and sync
+node --test test/logic.test.js                       # rules engine
 python -m http.server 8139
 ```
-Open `http://localhost:8139`. A live run (no `--fixtures`) needs `FOOTBALL_DATA_API_KEY`
-(+ `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` to read predictions and write fixtures).
+- `http://localhost:8139/` runs the page against the live database in `config.js`.
+- `python scripts/sync.py --dry-run` fetches the season and prints the gameweek plan without
+  writing anything. It needs `FOOTBALL_DATA_API_KEY`.
 
-## Configure
-- `data/players.json` — the 4 player names (shown in the table and the Predict dropdown).
-- `data/competition.json` — window dates, the tracked team codes (`tla`s: MUN/ARS/BRE/TOT), scoring.
-- `data/manual_fixtures.json` — cup games + score corrections (instructions are inside the file).
-- `data/display_names.json` — pretty team names (Spurs, Wolves, Man Utd, …).
-- `config.js` — your public Supabase URL + anon key (safe to commit; locked down by RLS).
+## Files
+- `data/competition.json`: season label, date window, tracked club codes (MUN/ARS/BRE/TOT), scoring.
+- `data/manual_fixtures.json`: cup ties and corrections to Premier League scores.
+- `data/legacy_picks.json`: Week 1–2 picks made before the site went live. They're applied on
+  every sync.
+- `data/display_names.json`: short team names (Spurs, Man Utd, …).
+- `config.js`: the public Supabase URL and publishable key. It's safe to commit because the
+  database is locked down.
+- `supabase/schema.sql`: tables, security and RPCs. It can be re-run safely.
 
-Full setup is in **DEPLOYMENT.md**.
+Setup, admin tasks and troubleshooting are in **DEPLOYMENT.md**.

@@ -1,11 +1,11 @@
 {
-  "name": "NBK World Cup",
-  "season_label": "World Cup 2026",
-  "football_data_competition": "WC",
-  "competition_label": "World Cup",
-  "window_start": "2026-06-11T00:00:00Z",
-  "window_end": "2026-07-19T23:59:59Z",
-  "tracked_tlas": ["ENG", "SCO", "FRA", "SEN"],
+  "name": "NBK Challenge",
+  "season_label": "2026/27",
+  "football_data_competition": "PL",
+  "competition_label": "Premier League",
+  "window_start": "2026-12-10T00:00:00Z",
+  "window_end": "2027-05-02T22:59:59Z",
+  "tracked_tlas": ["MUN", "ARS", "BRE", "TOT"],
   "scoring": {
     "exact": 3,
     "result": 1,

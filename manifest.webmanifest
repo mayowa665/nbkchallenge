@@ -1,0 +1,25 @@
+{
+  "name": "NBK Challenge",
+  "short_name": "NBK",
+  "description": "Premier League score predictions. Lowest total is NBK.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4EFE3",
+  "theme_color": "#2B1D63",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

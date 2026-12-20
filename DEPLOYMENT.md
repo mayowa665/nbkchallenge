@@ -1,90 +1,68 @@
-# Deployment — step by step
+# Deployment and admin
 
-Three free services, ~20 minutes, then it runs itself: **Supabase** (stores predictions),
-**GitHub** (hosts the page + runs the daily update), **football-data.org** (Premier League results).
-FA Cup / Carabao Cup games are added by hand (no free feed covers them) — see the bottom section.
+This uses the existing services: **Supabase** (the data), **GitHub** (the page and the sync job) and
+**football-data.org** (Premier League fixtures and live scores).
 
----
-
-## Part 1 — Edit the two data files first
-1. `data/players.json` — replace the placeholders with your 4 players' names.
-2. `data/competition.json` — check `window_start` / `window_end` (default 11 Dec 2025 → 2 May 2026)
-   and `tracked_tlas` (`MUN`, `ARS`, `BRE`, `TOT`). Adjust the season window if needed.
-
----
-
-## Part 2 — Supabase (stores the predictions)
-1. Create a free account at **https://supabase.com** → **New project** (pick any name + a strong
-   database password; the free tier is plenty).
-2. Left sidebar → **SQL Editor** → **New query** → paste the entire contents of
-   `supabase/schema.sql` → **Run**.
-3. Set your shared PIN: run this once in the SQL editor (change `1234` to your chosen PIN):
-   ```sql
-   insert into public.app_config (id, pin_hash)
-   values (1, extensions.crypt('1234', extensions.gen_salt('bf')))
-   on conflict (id) do update set pin_hash = excluded.pin_hash;
-   ```
-4. Left sidebar → **Project Settings → API**, and copy three values:
-   - **Project URL** (e.g. `https://abcd1234.supabase.co`)
-   - **anon public** key (safe to expose)
-   - **service_role** key (SECRET — used only by the GitHub Action; never put it in `config.js`)
-
----
-
-## Part 3 — Fill in `config.js`
-Put your **Project URL** and **anon public** key into `config.js`:
-```js
-window.NBK_CONFIG = {
-  SUPABASE_URL: "https://abcd1234.supabase.co",
-  SUPABASE_ANON_KEY: "eyJhbGciOi...your-anon-key...",
-};
-```
-This file is public — that's fine. The anon key can only call the two locked-down functions.
-
----
-
-## Part 4 — football-data.org key
-Get a free key at **https://www.football-data.org/client/register** (the free tier includes the
-Premier League). Copy the token from your account / the confirmation email.
-
----
-
-## Part 5 — GitHub
-1. Create a new **public** repo and push this folder to `main`.
-2. **Settings → Secrets and variables → Actions → New repository secret**, add three:
-   - `FOOTBALL_DATA_API_KEY` — your football-data token
-   - `SUPABASE_URL` — the Project URL
-   - `SUPABASE_SERVICE_KEY` — the **service_role** key
-3. **Settings → Pages → Build and deployment → Source = GitHub Actions**.
-4. **Actions → Deploy NBK League → Run workflow** (use *Run workflow*, not *Re-run*).
-   - Green ✓ → open the Pages URL shown in the run. Share it.
-   - If it goes red, open the **Recompute table** step and read the error.
-
----
+## Switching over from the World Cup game (one-off)
+1. **Supabase → SQL Editor → New query**: paste all of `supabase/schema.sql` and press **Run**.
+   This adds the new tables and functions, seeds the four players, removes the old
+   `submit_prediction` and `my_predictions` functions, and leaves the World Cup `predictions`
+   table untouched. It's safe to run again.
+2. Check the three repository secrets still exist (**Settings → Secrets and variables → Actions**):
+   `FOOTBALL_DATA_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` (the secret/service_role key,
+   never the publishable one).
+3. Push to `main`. **Deploy page** runs the tests and publishes the site. **Settings → Pages →
+   Source** must be **GitHub Actions**.
+4. **Actions → Sync fixtures and results → Run workflow**:
+   - Tick *dry run* first to see the gameweeks and deadlines it plans.
+   - Then run it for real. After that it runs every 15 minutes by itself.
+5. Everyone opens the page, picks their name and sets a PIN.
 
 ## What happens automatically
-- Every day at **06:00 UTC** the Action fetches results, refreshes the Supabase fixtures
-  (kickoff times power the prediction lock), recomputes the table, and redeploys.
-- Players open the page → **Predict** tab → pick their name, enter the PIN, type scores, **Save**.
-  A prediction is rejected once that game has kicked off.
-- The daily Action's Supabase access also keeps the free project from auto-pausing.
+- Every 15 minutes the sync fetches the Premier League season, adds `data/manual_fixtures.json`,
+  works out the gameweeks and deadlines, and writes fixtures, live scores and results to Supabase.
+- The page reloads the data every minute, so the table moves after every finished game.
+- If the repository has had no commits for 45 days, the sync makes an empty commit. Without it,
+  GitHub would stop running the schedule after 60 days.
 
-## Adding cup games (FA Cup / Carabao Cup)
-No free feed has the English cups, so they're added by hand in `data/manual_fixtures.json`
-(instructions are inside the file). The flow:
-1. **A few days before** a cup tie, add it with `"status": "SCHEDULED"` and `null` scores — this
-   lets players predict it (and locks at kickoff like any game).
-2. **After** it's played, set `"status": "FINISHED"` and fill `home_score` / `away_score`.
-3. Commit + push (or just send the details to whoever maintains the repo). The next daily run —
-   or a manual **Run workflow** — picks it up.
+## Cup ties (FA Cup / Carabao Cup)
+Edit `data/manual_fixtures.json`. Only add ties involving the four clubs, and only once the
+kickoff is confirmed.
+1. **Before the tie:** add it with the UTC kickoff, `"status": "SCHEDULED"` and `null` scores. Use
+   an unused `id` of 9000000 or more. Put the club codes in `home_tla`/`away_tla` (ARS, MUN, TOT,
+   BRE), or `null` for clubs you don't know.
+2. **After the tie:** set `"status": "FINISHED"` and enter the **90-minute score**. Extra time and
+   penalties are ignored.
+3. Commit and push. The next sync (within 15 minutes) picks it up.
 
-The same file can **correct a wrong Premier League score**: add an entry whose `id` is that game's
-id and it overrides the feed.
+To **correct a Premier League score** the feed got wrong, add an entry with that game's
+football-data `id` and just the fields you want to change.
+
+## Admin tasks (SQL Editor)
+```sql
+-- Someone forgot their PIN: clear it and they set a new one on their next visit
+update public.players set pin_hash = null where name = 'Sam';
+
+-- Who has set a PIN
+select name, pin_hash is not null as has_pin from public.players order by sort_order;
+
+-- Overrule who counts as "last" in a gameweek (e.g. after a dispute).
+-- An empty array means nobody is restricted next week.
+update public.gameweeks set last_submitters_override = array['Mayowa'] where key = '2026-27-PL-17';
+update public.gameweeks set last_submitters_override = null where key = '2026-27-PL-17';  -- undo
+```
+Gameweek keys look like `2026-27-PL-15` (Premier League matchweek 15) or `2026-27-CUP-2027-01-09`
+(a cup weekend, named by its Saturday).
+
+The sync re-applies the Week 1–2 results in `data/legacy_picks.json` every run, so edit that file
+rather than the database if those weeks need changing.
 
 ## Troubleshooting
-- **"Predictions aren't connected"** on the page → `config.js` still has placeholder values.
-- **Save says "Invalid PIN"** → the PIN doesn't match the one set in Part 2 step 3.
-- **Save says "Predictions locked"** → that game has already kicked off (working as intended).
-- **Action red on "Recompute table"** → check the three secrets exist and are spelled exactly
-  (`FOOTBALL_DATA_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`).
-- **No fixtures to predict** → the window dates in `competition.json`, or the Action hasn't run yet.
+- **Sync fails on "Test gameweek sync"**: a code change broke the mapping. The log names the
+  failing test.
+- **Sync fails on "Sync to Supabase"**: check the secrets are spelled exactly as above and that
+  `schema.sql` has been run.
+- **"No fixtures found … refusing to touch Supabase"**: football-data returned nothing for the
+  tracked clubs. Check `data/competition.json` and the API key.
+- **A gameweek looks wrong**: run the sync with *dry run* ticked and read the plan it prints.
+- **The page says it can't reach the database**: check `config.js` and that `schema.sql` has been run.
