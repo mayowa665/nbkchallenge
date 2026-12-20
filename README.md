@@ -9,6 +9,9 @@ If everyone is level, including at zero, everyone is NBK.
 Form shows the last three completed gameweek totals, oldest first. Arrows compare league
 positions before and after the latest finished match.
 
+On Table, **Wacky** switches the podium to a race driven by the same live points.
+**Podium** switches back without changing the standings.
+
 The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
 
 ## Rules

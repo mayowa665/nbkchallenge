@@ -339,6 +339,7 @@
     busy: false,
     lastResult: null,
     openGw: null,
+    wacky: false,
   };
   const now = () => Date.now() + state.skew;
 
@@ -809,7 +810,7 @@
   /** Auto-play once per NBK change per device (and once on a first visit). */
   function maybePlayMoment() {
     const m = state.model;
-    if (!m || !m.nbkChange || moment.playing) return;
+    if (!m || !m.nbkChange || moment.playing || state.wacky) return;
     const c = m.nbkChange;
     if (c.fixtureId == null || !c.current.length) return;
     const key = nbkKey(m);
@@ -924,9 +925,33 @@
     else if (on && tabFromHash() === "alternate" && state.tab !== "alternate") showTab("alternate");
   }
 
+  function renderRace(m) {
+    const lead = Math.max(1, ...m.table.map(r => r.points));
+    flipMount($("#wacky-track"), () => h("ul", { class: "race", "aria-label": "Wacky race standings" },
+      m.players.map(player => {
+        const row = m.table.find(r => r.player === player);
+        return h("li", { class: "race-lane" },
+          h("p", {}, nameOf(player), h("span", {}, `${plural(row.points, "pt")}${row.nbk ? " · NBK" : ""}`)),
+          h("div", { class: "race-road", "aria-hidden": "true" },
+            h("div", { class: "race-course" }, h("span", {
+              class: "race-car", "data-flip": player,
+              style: `--progress:${100 * row.points / lead}%;color:${lookOf(player).colour}`,
+            }, art("0 0 52 30", `
+              <path d="M3 20l4-6h9l6-11h13l8 11h5l2 10H3z" fill="currentColor" stroke="#14221B" stroke-width="2"/>
+              <path d="M22 13l4-7h7l5 7z" fill="#E3ECFB"/>
+              <circle cx="13" cy="24" r="6" fill="#14221B"/><circle cx="41" cy="24" r="6" fill="#14221B"/>
+              <circle cx="13" cy="24" r="2" fill="white"/><circle cx="41" cy="24" r="2" fill="white"/>`)))));
+      })));
+  }
+
   function renderTable() {
     const m = state.model;
-    $("#scene-wrap").hidden = !m;
+    $("#scene-wrap").hidden = !m || !!state.wacky;
+    $("#league-foot").hidden = state.wacky;
+    $("#wacky-track").hidden = !m || !state.wacky;
+    $("#visual-toggle").hidden = !m;
+    $("#visual-toggle").textContent = state.wacky ? "Podium" : "Wacky";
+    if (m && state.wacky) renderRace(m);
     if (!m) {
       mount($("#live-slot"), () => null);
       mount($("#classic"), () => state.status === "error"
@@ -2005,6 +2030,12 @@
   }
 
   function onTableClick(e) {
+    if (e.target.closest("#visual-toggle")) {
+      state.wacky = !state.wacky;
+      stopMoment(true);
+      renderTable();
+      return;
+    }
     if (e.target.closest("#nbk-action")) {
       if (moment.playing) stopMoment(true);
       else startMoment(false);

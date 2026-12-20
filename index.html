@@ -52,13 +52,17 @@
     <section id="panel-table" class="panel" role="tabpanel" aria-labelledby="tab-table" tabindex="0">
       <div class="panel-head">
         <h2 class="panel-title">Table</h2>
-        <div id="live-slot"></div>
+        <div class="table-actions">
+          <div id="live-slot"></div>
+          <button type="button" class="btn small quiet" id="visual-toggle" aria-controls="wacky-track scene-wrap" hidden>Wacky</button>
+        </div>
       </div>
       <div class="table-grid">
         <div class="table-visual">
           <div id="scene-wrap" hidden>
             <div id="scene" class="scene" aria-hidden="true"></div>
           </div>
+          <div id="wacky-track" hidden></div>
           <div id="league-foot" class="league-foot"></div>
         </div>
         <div class="table-data">
