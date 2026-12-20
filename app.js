@@ -33,7 +33,7 @@
     "Mayowa":       { colour: "#A374FF", shape: "circle",  face: "smiley" },   // purple
     "Sam":          { colour: "#F26522", shape: "square",  face: "smiley" },   // orange
     "Con":          { colour: "#A8163A", shape: "hex",     face: "smiley" },   // red (deep crimson)
-    "Harris (NBK)": { colour: "#1D56B8", shape: "diamond", face: "smiley", label: "Harris" },   // blue
+    "Harris (NBK)": { colour: "#1D56B8", shape: "diamond", face: "smiley", label: "NBK" },   // blue; shown as NBK because he finished NBK last year
   };
   const DEFAULT_LOOK = { colour: "#CFC9BA", shape: "circle", face: "smiley" };   // only for a name not listed above
 
