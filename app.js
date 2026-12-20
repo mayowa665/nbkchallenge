@@ -314,10 +314,33 @@
       setPin: (player, pin) => rpc("set_pin", { p_player: player, p_pin: pin }),
       submitPicks: (player, pin, picks) => rpc("submit_picks", { p_player: player, p_pin: pin, p_picks: picks }),
       myPicks: (player, pin) => rpc("my_picks", { p_player: player, p_pin: pin }),
+      savePush: (player, pin, sub) => rpc("save_push", {
+        p_player: player, p_pin: pin, p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth,
+      }),
+      removePush: endpoint => rpc("remove_push", { p_endpoint: endpoint }),
     };
   }
 
   const api = liveApi();
+
+  // ---------- notifications (Web Push via sw.js) ----------
+  const PUSH_KEY = (window.NBK_CONFIG || {}).VAPID_PUBLIC_KEY || "";
+  const push = { reg: null, on: false };
+  const pushSupported = () => !!PUSH_KEY && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function b64urlBytes(s) {
+    const bin = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(bin, c => c.charCodeAt(0));
+  }
+  async function initPush() {
+    if (!PUSH_KEY || !("serviceWorker" in navigator)) return;
+    try {
+      push.reg = await navigator.serviceWorker.register("sw.js");
+      push.on = !!(push.reg.pushManager && await push.reg.pushManager.getSubscription());
+    } catch { push.reg = null; }
+    syncPredict();
+  }
 
   // ---------- 5. state, clock, loading ----------
   const state = {
@@ -1238,7 +1261,8 @@
       h("div", { class: "alert error", id: "form-error", role: "alert", hidden: true }, icon("alert"), h("p", { id: "form-error-text" })),
       h("div", { class: "submit-actions" },
         h("button", { type: "submit", class: "btn primary big", id: "submit-btn" }, "Save draft"),
-        h("button", { type: "button", class: "btn quiet", id: "load-btn" }, "Load my saved picks")),
+        h("button", { type: "button", class: "btn quiet", id: "load-btn" }, "Load my saved picks"),
+        PUSH_KEY && h("button", { type: "button", class: "btn quiet", id: "notify-btn" }, "Turn on notifications")),
       h("p", { class: "help" }, `Forgotten PIN? Ask ${ADMIN} to reset it.`));
   }
 
@@ -1351,6 +1375,12 @@
       if (button.textContent !== label) button.textContent = label;
       button.disabled = state.busy || open === 0;
       $("#load-btn").disabled = state.busy;
+    }
+    const notify = $("#notify-btn");
+    if (notify) {
+      const label = push.on ? "Turn off notifications" : "Turn on notifications";
+      if (notify.textContent !== label) notify.textContent = label;
+      notify.disabled = state.busy;
     }
     const setup = $("#pin-setup-btn");
     if (setup) setup.disabled = state.busy;
@@ -1548,6 +1578,72 @@
       return;
     }
     if (e.target.closest("#load-btn")) loadSavedPicks();
+    if (e.target.closest("#notify-btn")) toggleNotifications();
+  }
+
+  async function toggleNotifications() {
+    if (state.busy || !state.player) return;
+    clearFormError();
+    if (!pushSupported()) {
+      toast(isIos() && PUSH_KEY
+        ? "On iPhone: Share → Add to Home Screen, then open NBK from your Home Screen to turn on notifications."
+        : "This browser can't show notifications.", "error");
+      return;
+    }
+    if (push.on) {
+      setBusy(true);
+      try {
+        const reg = push.reg || await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await api.removePush(sub.endpoint);
+          await sub.unsubscribe();
+        }
+        push.on = false;
+        setBusy(false);
+        toast("Notifications off on this device.", "ok");
+      } catch (err) {
+        setBusy(false);
+        showFormError(describeWriteError(err));
+      }
+      return;
+    }
+    const pinInput = $("#pin");
+    const pin = state.pin.trim();
+    if (!pin) {
+      fieldError(pinInput, "Enter your PIN to turn on notifications.");
+      pinInput.focus();
+      return;
+    }
+    const player = state.player;
+    setBusy(true);
+    try {
+      // iOS only allows the permission prompt straight from the tap, so ask first.
+      const permission = Notification.permission === "default"
+        ? await Notification.requestPermission()
+        : Notification.permission;
+      if (permission !== "granted") {
+        setBusy(false);
+        toast("Notifications are blocked. Allow them for NBK in your phone's settings.", "error");
+        return;
+      }
+      const reg = push.reg || await navigator.serviceWorker.register("sw.js");
+      push.reg = reg;
+      await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) ||
+        await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(PUSH_KEY) });
+      await api.savePush(player, pin, sub.toJSON());
+      push.on = true;
+      setBusy(false);
+      toast(`Notifications on for ${nameOf(player)}.`, "ok");
+    } catch (err) {
+      setBusy(false);
+      const message = describeWriteError(err);
+      if (/pin/i.test((err && err.message) || "")) {
+        fieldError(pinInput, message);
+        pinInput.focus();
+      } else showFormError(message);
+    }
   }
 
   async function loadSavedPicks() {
@@ -2119,6 +2215,7 @@
     }
     render();
     refresh();
+    initPush();
     setInterval(tick, 1000);
     setInterval(() => { if (state.board) rebuild(); }, 30000);
     setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 60000);

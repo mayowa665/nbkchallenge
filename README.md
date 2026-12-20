@@ -12,6 +12,9 @@ positions before and after the latest finished match.
 On Table, **Wacky** switches the podium to a race driven by the same live points.
 **Podium** switches back without changing the standings.
 
+On Predict, **Turn on notifications** sends deadline reminders, restriction warnings, "picks are
+in" and NBK changes to that phone. Setup is in [DEPLOYMENT.md](DEPLOYMENT.md#phone-notifications-one-off-setup).
+
 The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
 
 ## Rules
