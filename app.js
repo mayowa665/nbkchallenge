@@ -950,6 +950,8 @@
 
   function renderRace(m) {
     const lead = Math.max(1, ...m.table.map(r => r.points));
+    const seasonProgress = m.progress.finished / Math.max(1, m.progress.total);
+    const front = 12 + 88 * seasonProgress;
     flipMount($("#wacky-track"), () => h("ul", { class: "race", "aria-label": "Wacky race standings" },
       m.players.map(player => {
         const row = m.table.find(r => r.player === player);
@@ -958,13 +960,26 @@
           h("div", { class: "race-road", "aria-hidden": "true" },
             h("div", { class: "race-course" }, h("span", {
               class: "race-car", "data-flip": player,
-              style: `--progress:${100 * row.points / lead}%;color:${lookOf(player).colour}`,
+              style: `--progress:${front * (.4 + .6 * row.points / lead)}%;color:${lookOf(player).colour}`,
             }, art("0 0 52 30", `
               <path d="M3 20l4-6h9l6-11h13l8 11h5l2 10H3z" fill="currentColor" stroke="#14221B" stroke-width="2"/>
               <path d="M22 13l4-7h7l5 7z" fill="#E3ECFB"/>
               <circle cx="13" cy="24" r="6" fill="#14221B"/><circle cx="41" cy="24" r="6" fill="#14221B"/>
               <circle cx="13" cy="24" r="2" fill="white"/><circle cx="41" cy="24" r="2" fill="white"/>`)))));
       })));
+  }
+
+  function startRace() {
+    if (still()) return;
+    $$(".race-car", $("#wacky-track")).forEach((car, lane) => {
+      if (typeof car.animate !== "function") return;
+      const distance = car.offsetLeft;
+      car.animate([
+        { transform: `translateX(${-distance}px)`, offset: 0 },
+        { transform: `translateX(${-distance * .48}px) translateY(-2px) rotate(-4deg)`, offset: .6 },
+        { transform: "none" },
+      ], { duration: 1150 + lane * 95, easing: "cubic-bezier(.35,.05,.25,1)", delay: lane * 85, fill: "backwards" });
+    });
   }
 
   function renderTable() {
@@ -2130,6 +2145,7 @@
       state.wacky = !state.wacky;
       stopMoment(true);
       renderTable();
+      if (state.wacky) startRace();
       return;
     }
     if (e.target.closest("#nbk-action")) {

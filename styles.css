@@ -456,13 +456,14 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 /* --- classic table (a real table, laid out as rows of cards) --- */
 .lt, .lt thead, .lt tbody { display: block; width: 100%; }
 .lt tr {
-  display: grid; grid-template-columns: 2rem minmax(0, 1fr) 2.2rem 2.8rem 2.9rem;
+  display: grid; grid-template-columns: 2rem minmax(0, 1fr) 2.2rem 2.8rem 3.35rem;
   grid-template-areas: "rank name pts ex res" "rank form form form form";
   align-items: center; column-gap: .3rem; padding: .4rem .5rem; border: 2px solid transparent;
 }
 .lt th, .lt td { padding: 0; text-align: center; font-weight: inherit; }
 .lt thead tr { grid-template-areas: "rank name pts ex res"; padding-block: 0; font-size: .7rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); }
 .lt thead th { font-weight: 700; }
+.lt thead .c-res { white-space: nowrap; }
 .lt thead .c-form { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lt .c-rank { grid-area: rank; display: grid; justify-items: center; gap: .18rem; }
 .rank { font-weight: 800; font-size: 1.3rem; line-height: 1; }
@@ -482,7 +483,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .lt .tok { width: 28px; height: 28px; }
 .pname { font-weight: 700; font-size: 1.02rem; line-height: 1.2; }
 @container (max-width: 324px) {
-  .lt tr { grid-template-columns: 1.5rem minmax(0, 1fr) 1.8rem 2.4rem 2.6rem; column-gap: .15rem; padding-inline: .25rem; }
+  .lt tr { grid-template-columns: 1.5rem minmax(0, 1fr) 1.8rem 2.4rem 2.95rem; column-gap: .15rem; padding-inline: .25rem; }
   .lt thead tr { font-size: .61rem; }
   .lt tbody .c-name { gap: .25rem; }
   .lt .tok { width: 23px; height: 23px; }

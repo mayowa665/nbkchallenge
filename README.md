@@ -9,7 +9,8 @@ If everyone is level, including at zero, everyone is NBK.
 Form shows the last three completed gameweek totals, oldest first. Arrows compare league
 positions before and after the latest finished match.
 
-On Table, **Wacky** switches the podium to a race driven by the same live points.
+On Table, **Wacky** switches the podium to an animated race. Season progress sets
+how far along the track the cars are, and live points set their relative positions.
 **Podium** switches back without changing the standings.
 
 On Predict, **Turn on notifications** sends deadline reminders, restriction warnings, "picks are
