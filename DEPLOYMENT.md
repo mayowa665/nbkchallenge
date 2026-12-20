@@ -5,6 +5,7 @@ This uses the existing services: **Supabase** (the data), **GitHub** (the page a
 
 ## Switching over from the World Cup game (one-off)
 1. **Supabase → SQL Editor → New query**: paste all of `supabase/schema.sql` and press **Run**.
+   If the project shows as paused, press **Resume project** first and wait for it to come back.
    This adds the new tables and functions, seeds the four players, removes the old
    `submit_prediction` and `my_predictions` functions, and leaves the World Cup `predictions`
    table untouched. It's safe to run again.
@@ -66,3 +67,6 @@ rather than the database if those weeks need changing.
   tracked clubs. Check `data/competition.json` and the API key.
 - **A gameweek looks wrong**: run the sync with *dry run* ticked and read the plan it prints.
 - **The page says it can't reach the database**: check `config.js` and that `schema.sql` has been run.
+- **"Failed to fetch" / the Supabase address doesn't resolve**: the free project has been paused
+  after a quiet week. **Supabase Dashboard → the project → Resume project** (possible for up to a
+  year). The 15-minute sync keeps it awake once it's running again.
