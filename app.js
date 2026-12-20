@@ -973,6 +973,7 @@
     if (still()) return;
     $$(".race-car", $("#wacky-track")).forEach((car, lane) => {
       if (typeof car.animate !== "function") return;
+      for (const animation of car.getAnimations()) animation.cancel();
       const distance = car.offsetLeft;
       car.animate([
         { transform: `translateX(${-distance}px)`, offset: 0 },
@@ -987,6 +988,7 @@
     $("#scene-wrap").hidden = !m || !!state.wacky;
     $("#league-foot").hidden = state.wacky;
     $("#wacky-track").hidden = !m || !state.wacky;
+    $("#race-replay").hidden = !m || !state.wacky;
     $("#visual-toggle").hidden = !m;
     $("#visual-toggle").textContent = state.wacky ? "Podium" : "Wacky";
     if (m && state.wacky) renderRace(m);
@@ -2087,8 +2089,7 @@
     state.lastResult = null;
     render();
     goTab("predict");
-    const target = $("#gw-select") || $("#who-title") || $("#pin-setup-title");
-    if (target) target.focus();
+    $("#panel-predict").focus({ preventScroll: true });
   }
   function onTabKey(e) {
     const list = TABS.filter(tabAvailable);
@@ -2146,6 +2147,10 @@
       stopMoment(true);
       renderTable();
       if (state.wacky) startRace();
+      return;
+    }
+    if (e.target.closest("#race-replay")) {
+      startRace();
       return;
     }
     if (e.target.closest("#nbk-action")) {

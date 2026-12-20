@@ -802,6 +802,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #race-replay { display: none; }
   *, *::before, *::after {
     animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: .001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;

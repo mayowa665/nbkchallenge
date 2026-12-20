@@ -11,7 +11,7 @@ positions before and after the latest finished match.
 
 On Table, **Wacky** switches the podium to an animated race. Season progress sets
 how far along the track the cars are, and live points set their relative positions.
-**Podium** switches back without changing the standings.
+**Replay** restarts the animation. **Podium** switches back without changing the standings.
 
 On Predict, **Turn on notifications** sends deadline reminders, restriction warnings, "picks are
 in" and NBK changes to that phone. Setup is in [DEPLOYMENT.md](DEPLOYMENT.md#phone-notifications-one-off-setup).
