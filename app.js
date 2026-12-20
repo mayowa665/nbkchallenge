@@ -1567,7 +1567,10 @@
       }
       store.set("entries", state.entries);
       state.busy = false;
-      toast(best.size ? `Loaded ${plural(best.size, "saved pick")}.` : "No saved picks.", "ok");
+      const gw = state.model && selectedGw(state.model);
+      const count = gw ? gw.fixtures.filter(f => best.has(f.id)).length : best.size;
+      const where = gw ? ` for ${gw.label}` : "";
+      toast(count ? `Loaded ${plural(count, "saved pick")}${where}.` : `No saved picks${where}.`, "ok");
       render();
     } catch (err) {
       setBusy(false);
