@@ -430,7 +430,6 @@
 
   function render() {
     keepFocus(() => {
-      renderChrome();
       renderTable();
       renderAlternate();
       renderStrip();
@@ -456,15 +455,6 @@
       if (el.textContent !== text) el.textContent = text;
     }
     if (state.model && t >= state.boundary) rebuild();
-  }
-
-  function renderChrome() {
-    const m = state.model;
-    if (m && m.season.label) {
-      const text = `Premier League ${m.season.label}`;
-      if ($("#season-comp").textContent !== text) $("#season-comp").textContent = text;
-      document.title = `NBK Challenge · ${text} score predictor`;
-    }
   }
 
   function renderLoadError() {

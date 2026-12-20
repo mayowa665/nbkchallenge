@@ -244,9 +244,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .masthead::before { right: 58px; top: -10px; bottom: -10px; border-width: 0 0 0 3px; }
 .masthead::after { right: -42px; top: 50%; width: 200px; height: 200px; margin-top: -100px; border-radius: 50%; }
 .masthead-in { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: .9rem max(1rem, var(--safe-r)) 1rem max(1rem, var(--safe-l)); }
-.kicker { font-size: .76rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
 .brand {
-  display: flex; align-items: center; gap: .35em; margin: .3rem 0;
+  display: flex; align-items: center; gap: .35em; margin: 0;
   font-weight: 800; font-size: clamp(1.8rem, 8.4vw, 3.2rem); line-height: 1; letter-spacing: -.02em;
 }
 .brand-badge {
@@ -254,7 +253,6 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
   border: 3px solid #14221B; border-radius: .28em; box-shadow: 4px 4px 0 #14221B; transform: rotate(-4deg);
 }
 .brand-word { text-transform: uppercase; }
-.tagline { font-size: .98rem; font-weight: 500; }
 
 /* ---------- layout ---------- */
 .layout {
@@ -790,8 +788,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 /* phones in landscape: keep the header out of the way */
 @media (orientation: landscape) and (max-height: 480px) {
   .masthead-in { padding-top: .45rem; padding-bottom: .5rem; }
-  .brand { font-size: 1.6rem; margin: .15rem 0 0; }
-  .tagline { display: none; }
+  .brand { font-size: 1.6rem; }
   .tabs [role="tab"] { min-height: 44px; }
 }
 
