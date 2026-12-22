@@ -333,6 +333,7 @@
     tab: "table",
     player: store.get("player"),
     predictGw: null,
+    revealed: new Set(),
     entries: store.get("entries") || {},   // player -> fixture id -> { h, a }
     saved: {},                              // what we know is on the server, same shape + kind
     pin: "",
@@ -1181,16 +1182,32 @@
 
   const ADVICE_ICON = { ok: "check", info: "info", warn: "alert", error: "ban" };
 
+  /** A score that's in (confirmed or fun) is final. */
+  const pickedIn = (f, player) => !!f.picks[player].shown;
+  const weekDone = (gw, player) =>
+    gw.fixtures.some(f => pickedIn(f, player)) && gw.fixtures.every(f => f.locked || pickedIn(f, player));
+
+  function buildMyPicks(gw, player) {
+    return h("ul", { class: "card my-picks" }, gw.fixtures.filter(f => pickedIn(f, player)).map(f => {
+      const slot = f.picks[player];
+      return h("li", {},
+        h("span", {}, `${f.home} v ${f.away}`),
+        h("b", {}, scoreText(slot.shown.home, slot.shown.away)),
+        slot.shownKind === "fun" && slot.shown.reason === "late" && h("span", { class: "tag fun" }, "Late"));
+    }));
+  }
+
   function buildPredictStatus(m, gw) {
     const player = state.player;
     const sub = gw.submissions[player];
+    const done = weekDone(gw, player);
     const advice = L.submissionAdvice(m, gw.key, player, now());
     const isCurrent = !!m.currentGameweek && m.currentGameweek.key === gw.key;
-    const mine = {
-      submitted: ["check", "Submitted", sub.submittedAt ? [timeEl(sub.submittedAt), ". Confirming again resets your submission time."] : null],
-      draft: ["pencil", "Draft", "Not counted until you confirm with your PIN."],
-      missing: ["hourglass", "Not submitted", null],
-    }[sub.status];
+    const mine = sub.status === "submitted"
+      ? ["check", "Submitted", sub.submittedAt ? [timeEl(sub.submittedAt), "."] : null]
+      : done ? ["ban", "Fun picks in", "Not counted."]
+      : sub.status === "draft" ? ["pencil", "Draft", "Not counted until you confirm with your PIN."]
+      : ["hourglass", "Not submitted", null];
     return [
       h("div", { class: "gw-brief" },
         h("h3", {}, gw.label, h("span", { class: "gw-brief-title" }, gw.title),
@@ -1198,8 +1215,9 @@
         h("p", { class: "deadline-line" }, icon("clock"), "Deadline ", timeEl(gw.deadlineUtc), " UK ·",
           h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
         h("p", { class: "deadline-line" }, icon("ban"), `Can't go last: ${cantGoLastText(m, gw)}`)),
-      h("p", { class: `mine ${sub.status}` }, icon(mine[0]), h("span", {}, h("strong", {}, mine[1]), mine[2] && h("small", {}, mine[2]))),
-      (advice.blocked || advice.messages.length > 0) && h("div", { class: `alert ${advice.blocked ? "error" : advice.level}` },
+      h("p", { class: `mine ${done && sub.status !== "submitted" ? "draft" : sub.status}` }, icon(mine[0]), h("span", {}, h("strong", {}, mine[1]), mine[2] && h("small", {}, mine[2]))),
+      done && buildMyPicks(gw, player),
+      !done && (advice.blocked || advice.messages.length > 0) && h("div", { class: `alert ${advice.blocked ? "error" : advice.level}` },
         icon(advice.blocked ? "ban" : ADVICE_ICON[advice.level] || "info"),
         h("div", {}, advice.blocked && h("strong", {}, "These picks won't count"), advice.messages.map(text => h("p", {}, text)))),
     ];
@@ -1213,7 +1231,8 @@
 
   function buildFixtures(m, gw) {
     const saved = state.saved[state.player] || {};
-    const open = gw.fixtures.filter(f => !f.locked);
+    const fixed = f => f.locked || pickedIn(f, state.player);
+    const open = gw.fixtures.filter(f => !fixed(f));
     const lastId = open.length ? `s-${open[open.length - 1].id}-a` : null;
     const side = (f, key) => {
       const name = key === "h" ? f.home : f.away;
@@ -1224,13 +1243,13 @@
           h("span", { class: "crest", style: crestStyle(tla), "aria-hidden": "true" }, tla || name.slice(0, 3).toUpperCase()),
           h("span", {}, name),
           h("span", { class: "sr-only" }, key === "h" ? " goals (home)" : " goals (away)")),
-        h("div", { class: "stepper" + (f.locked ? " locked" : "") },
-          h("button", { type: "button", class: "step", "data-step": "-1", "data-for": id, "aria-label": `Decrease ${name} score`, disabled: f.locked }, icon("minus")),
+        h("div", { class: "stepper" + (fixed(f) ? " locked" : "") },
+          h("button", { type: "button", class: "step", "data-step": "-1", "data-for": id, "aria-label": `Decrease ${name} score`, disabled: fixed(f) }, icon("minus")),
           h("input", {
             class: "score", id, type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: "2", autocomplete: "off",
-            enterkeyhint: id === lastId ? "done" : "next", placeholder: "–", "data-fid": f.id, "data-side": key, disabled: f.locked,
+            enterkeyhint: id === lastId ? "done" : "next", placeholder: "–", "data-fid": f.id, "data-side": key, disabled: fixed(f),
           }),
-          h("button", { type: "button", class: "step", "data-step": "1", "data-for": id, "aria-label": `Increase ${name} score`, disabled: f.locked }, icon("plus"))));
+          h("button", { type: "button", class: "step", "data-step": "1", "data-for": id, "aria-label": `Increase ${name} score`, disabled: fixed(f) }, icon("plus"))));
     };
     return h("ul", { class: "fx-list" }, gw.fixtures.map(f => h("li", { class: "fx", "data-fid": f.id },
       h("div", { class: "fx-meta" },
@@ -1239,8 +1258,8 @@
         timeEl(f.kickoffUtc)),
       side(f, "h"),
       side(f, "a"),
-      (f.locked || saved[f.id]) && h("p", { class: "fx-note" },
-        f.locked && [icon("lock"), "Locked"],
+      (fixed(f) || saved[f.id]) && h("p", { class: "fx-note" },
+        fixed(f) && [icon("lock"), pickedIn(f, state.player) ? "In" : "Locked"],
         saved[f.id] && savedTag(saved[f.id])))));
   }
 
@@ -1312,14 +1331,15 @@
     }
     const gw = ready ? selectedGw(m) : m.currentGameweek;
     body.hidden = !ready && !gw;
-    $("#predict-form").hidden = !ready;
+    const done = ready && !!gw && weekDone(gw, state.player);
+    $("#predict-form").hidden = !ready || done;
     const predictions = $("#predictions");
     predictions.hidden = !gw;
     if (predictions.dataset.week !== gw?.key) {
       predictions.open = false;
       predictions.dataset.week = gw?.key || "";
     }
-    mount($("#prediction-grid"), () => gw && buildGrid(m, gw, true));
+    mount($("#prediction-grid"), () => gw && [buildGrid(m, gw, true), buildReveal(m, gw)]);
     if (!ready) {
       for (const id of ["predict-gw", "predict-status", "predict-result"]) mount($(`#${id}`), () => null);
       return;
@@ -1331,8 +1351,8 @@
     }
     mount($("#predict-gw"), () => buildGwPicker(m));
     mount($("#predict-status"), () => buildPredictStatus(m, gw));
-    mount($("#predict-fixtures"), () => buildFixtures(m, gw));
-    mount($("#predict-submit"), () => buildSubmit());
+    mount($("#predict-fixtures"), () => done ? null : buildFixtures(m, gw));
+    mount($("#predict-submit"), () => done ? null : buildSubmit());
     mount($("#predict-result"), () => buildResult(gw));
     syncPredict();
   }
@@ -1377,7 +1397,6 @@
       if (state.busy) label = "Saving…";
       else if (!hasPin) label = "Save draft";
       else if (advice.blocked) label = "Save as fun picks (won't count)";
-      else if (gw.submissions[state.player].status === "submitted") label = "Confirm again";
       if (button.textContent !== label) button.textContent = label;
       button.disabled = state.busy || open === 0;
       $("#load-btn").disabled = state.busy;
@@ -1637,7 +1656,7 @@
     const player = state.player;
     const pin = state.pin.trim();
     const confirming = pin.length > 0;
-    const open = gw.fixtures.filter(f => !f.locked);
+    const open = gw.fixtures.filter(f => !f.locked && !pickedIn(f, player));
     const picks = [], half = [], empty = [];
     for (const f of open) {
       const entry = getEntry(f.id);
@@ -1706,14 +1725,15 @@
     return h("span", { class: `badge ${gw.status}` }, ico ? icon(ico) : h("span", { class: "dot pulse", "aria-hidden": "true" }), label);
   }
 
-  function fixtureHead(f) {
+  function fixtureHead(f, split) {
     const scored = f.homeScore != null && f.awayScore != null;
     const when = f.finished ? `${fmtDay(f.kickoffUtc)} · FT` : f.live ? `Live · KO ${fmtTime(f.kickoffUtc)}` : fmtDateTime(f.kickoffUtc);
     return h("th", { scope: "row" },
       h("span", { class: "gx" },
         h("span", {}, f.home), h("b", {}, scored ? f.homeScore : ""),
         h("span", {}, f.away), h("b", {}, scored ? f.awayScore : "")),
-      h("span", { class: "gx-when" + (f.live ? " live" : "") }, when));
+      h("span", { class: "gx-when" + (f.live ? " live" : "") }, when),
+      split && h("span", { class: "gx-split" }, split));
   }
 
   function pickCell(f, player, scoring) {
@@ -1742,21 +1762,79 @@
       pts != null && [h("span", { class: `pts ${cls}`, "aria-hidden": "true" }, pts > 0 ? `+${pts}` : "0"), h("span", { class: "sr-only" }, spoken)]);
   }
 
-  function predictionCell({ confirmed, fun }) {
-    if (!confirmed && !fun) return h("span", { class: "pick none", "aria-label": "No pick" }, "—");
-    const score = pick => h("span", { class: "pick-score" }, scoreText(pick.home, pick.away));
-    return h("span", { class: "prediction-scores" },
-      confirmed && score(confirmed),
-      fun && h("span", { class: "pick" }, score(fun),
-        fun.reason === "late" && h("span", { class: "tag fun" }, "Late"),
-        h("span", { class: "sr-only" }, "Doesn't count")));
+  function predictionCell(slot) {
+    const pick = slot.shown;
+    if (!pick) return h("span", { class: "pick none", "aria-label": "No pick" }, "—");
+    return h("span", { class: "pick" },
+      h("span", { class: "pick-score" }, scoreText(pick.home, pick.away)),
+      slot.shownKind === "fun" && [
+        pick.reason === "late" && h("span", { class: "tag fun" }, "Late"),
+        h("span", { class: "sr-only" }, "Doesn't count"),
+      ]);
   }
 
+  const sideOf = pick => pick.home > pick.away ? "h" : pick.home < pick.away ? "a" : "d";
+
+  /** "3 back Ipswich · 1 draw" */
+  function splitText(m, f) {
+    const n = { h: 0, d: 0, a: 0 };
+    for (const p of m.players) if (f.picks[p].shown) n[sideOf(f.picks[p].shown)]++;
+    return [
+      n.h && `${n.h} back ${f.home}`,
+      n.d && `${n.d} ${n.d === 1 ? "draw" : "draws"}`,
+      n.a && `${n.a} back ${f.away}`,
+    ].filter(Boolean).join(" · ");
+  }
+
+  function buildReveal(m, gw) {
+    if (!gw.fixtures.some(f => f.kickedOff)) return null;
+    const shown = state.revealed.has(gw.key);
+    const label = pick => scoreText(pick.home, pick.away);
+    return h("div", { class: "reveal", "data-reveal": gw.key },
+      h("button", { type: "button", class: "btn small reveal-btn", "data-reveal-btn": gw.key }, icon("play"), shown ? "Replay" : "Reveal"),
+      h("ol", { class: "reveal-list", hidden: !shown }, gw.fixtures.map(f => h("li", { class: "reveal-fx" },
+        h("div", { class: "reveal-lanes" }, [["h", f.home], ["d", "Draw"], ["a", f.away]].map(([side, name]) =>
+          h("div", { class: "reveal-lane" },
+            h("span", { class: "reveal-label" }, name),
+            h("span", { class: "reveal-tokens" }, m.players.filter(p => f.picks[p].shown && sideOf(f.picks[p].shown) === side)
+              .map(p => h("span", { class: "reveal-token", title: `${nameOf(p)} ${label(f.picks[p].shown)}` },
+                token(p, "ok"), h("small", {}, label(f.picks[p].shown))))))))))));
+  }
+
+  function playReveal(list) {
+    if (!list || still()) return;
+    $$(".reveal-fx", list).forEach((row, i) => {
+      const box = row.getBoundingClientRect();
+      const centre = box.left + box.width / 2;
+      for (const tok of $$(".reveal-token", row)) {
+        if (typeof tok.animate !== "function") continue;
+        for (const a of tok.getAnimations()) a.cancel();
+        const r = tok.getBoundingClientRect();
+        const dx = centre - (r.left + r.width / 2);
+        tok.animate([
+          { transform: `translateX(${dx}px) scale(.4)`, opacity: 0 },
+          { transform: `translateX(${dx}px) scale(1.15)`, opacity: 1, offset: .3 },
+          { transform: "none", opacity: 1 },
+        ], { duration: 900, delay: 250 + i * 450, easing: "cubic-bezier(.3,.1,.2,1)", fill: "backwards" });
+      }
+    });
+  }
+
+  function onRevealClick(e) {
+    const button = e.target.closest("[data-reveal-btn]");
+    if (!button) return;
+    const key = button.dataset.revealBtn;
+    const host = e.currentTarget;
+    state.revealed.add(key);
+    render();
+    const box = [...$$("[data-reveal]", host)].find(el => el.dataset.reveal === key);
+    playReveal(box && $(".reveal-list", box));
+  }
   function buildGrid(m, gw, predictionsOnly = false) {
     return h("div", { class: "grid-wrap" }, h("table", { class: "grid" },
       h("caption", { class: "sr-only" }, `${gw.label}: ${predictionsOnly ? "predictions" : "everyone's picks and points"}`),
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Fixture"), m.players.map(p => h("th", { scope: "col" }, token(p, "ok"), nameOf(p))))),
-      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f), m.players.map(p => h("td", {},
+      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f, splitText(m, f)), m.players.map(p => h("td", {},
         predictionsOnly ? predictionCell(f.picks[p]) : pickCell(f, p, m.season.scoring)))))),
       !predictionsOnly && h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), m.players.map(p => {
         const how = gw.compliance[p].state;
@@ -1792,7 +1870,7 @@
         last.length ? listNames(last) : "none recorded", last.length && next ? `(can't go last in ${next.label})` : null));
 
     if (gw.deadlinePassed) {
-      return [meta, buildGrid(m, gw), buildGwNotes(m, gw),
+      return [meta, buildGrid(m, gw), buildReveal(m, gw), buildGwNotes(m, gw),
         h("p", { class: "legend" },
           h("span", {}, h("span", { class: "pts p3" }, "+3"), "exact"),
           h("span", {}, h("span", { class: "pts p1" }, "+1"), "result"),
@@ -2108,6 +2186,8 @@
     fixtures.addEventListener("focusin", onScoreFocus);
     $("#predict-form").addEventListener("submit", onSubmit);
     $("#predict-submit").addEventListener("input", onSubmitBoxInput);
+    $("#prediction-grid").addEventListener("click", onRevealClick);
+    $("#gw-list").addEventListener("click", onRevealClick);
     $("#predict-submit").addEventListener("click", onSubmitBoxClick);
     $("#predict-result").addEventListener("click", e => {
       if (!e.target.closest("#result-dismiss")) return;

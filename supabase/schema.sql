@@ -242,6 +242,7 @@ $$;
 
 -- Save picks. p_pin null/blank = drafts. With a valid PIN each pick is confirmed,
 -- unless it's late or the player is restricted and it's deadline day (then "fun").
+-- Confirmed/fun scores are final, and confirming must cover every open game in the week.
 -- p_picks: [{ "fixture_id": 123, "home": 2, "away": 1 }, ...]
 create or replace function public.submit_picks(p_player text, p_pin text, p_picks jsonb)
 returns jsonb
@@ -267,6 +268,7 @@ declare
   v_skipped    int := 0;
   v_fun        jsonb := '[]'::jsonb;
   v_gws        text[] := '{}';
+  v_touched    text[] := '{}';
   v_sub_at     timestamptz;
 begin
   if not exists (select 1 from public.players where name = p_player) then
@@ -312,6 +314,16 @@ begin
       raise exception 'That match has no confirmed date yet';
     end if;
 
+    -- Confirmed (or fun) scores are final: never changed, never doubled up.
+    if exists (select 1 from public.picks
+                where player = p_player and fixture_id = v_fid and kind in ('confirmed', 'fun')) then
+      if v_mode = 'draft' then
+        v_skipped := v_skipped + 1;
+        continue;
+      end if;
+      raise exception 'Scores are already in for that week and can''t be changed';
+    end if;
+
     if v_mode = 'draft' then
       if v_now >= v_lock then
         v_skipped := v_skipped + 1;
@@ -351,13 +363,32 @@ begin
             reason = excluded.reason, updated_at = v_now;
       v_fun := v_fun || jsonb_build_object('fixture_id', v_fid, 'reason', v_reason);
     end if;
+    if not (v_gw_key = any(v_touched)) then
+      v_touched := array_append(v_touched, v_gw_key);
+    end if;
   end loop;
+
+  -- Confirming is all-or-nothing: every open game in the week must be in after this call.
+  if v_mode = 'confirmed' and exists (
+    select 1
+      from public.fixtures f
+      left join public.gameweeks g on g.key = f.gameweek_key
+     where f.season = v_season
+       and f.gameweek_key = any(v_touched)
+       and v_now < least(coalesce(f.lock_utc, g.deadline_utc, f.kickoff_utc), f.kickoff_utc)
+       and not exists (select 1 from public.picks p
+                        where p.player = p_player and p.fixture_id = f.id and p.kind in ('confirmed', 'fun'))
+  ) then
+    raise exception 'Enter a score for every game to confirm';
+  end if;
 
   if cardinality(v_gws) > 0 then
     insert into public.submissions (player, gameweek_key, submitted_at, confirmed)
     select p_player, k, v_now, true from unnest(v_gws) as k
     on conflict (player, gameweek_key) do update
-      set submitted_at = excluded.submitted_at, confirmed = true;
+      set confirmed = true,
+          submitted_at = case when public.submissions.confirmed
+                              then public.submissions.submitted_at else excluded.submitted_at end;
     v_sub_at := v_now;
   end if;
 

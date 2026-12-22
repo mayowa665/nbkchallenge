@@ -13,8 +13,9 @@ On Table, **Wacky** switches the podium to an animated race. Season progress set
 how far along the track the cars are, and live points set their relative positions.
 **Replay** restarts the animation. **Podium** switches back without changing the standings.
 
-On Predict, **Show predictions** displays confirmed and fun picks as soon as they're submitted.
-Draft scores stay private.
+On Predict, **Show predictions** displays confirmed and fun picks as soon as they're submitted,
+with a "3 back Ipswich · 1 draw" summary per game. Draft scores stay private. Once a gameweek
+kicks off, **Reveal** (on Gameweeks) animates everyone's faces into home / draw / away lanes.
 
 The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
 
@@ -32,7 +33,8 @@ The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2
   can't submit **last** or **on deadline day** the following gameweek. Breaking this rule means
   that player scores 0 for the week. Look for **Can't go last** on the page.
 - **PIN:** the first time you use the page you set a PIN. Your picks only count once you confirm
-  them with your PIN. Without a PIN they're saved as a draft, which never counts.
+  them with your PIN. Without a PIN they're saved as a draft, which never counts. Confirming
+  covers every open game in one go, and confirmed (or fun) scores can't be changed.
 
 ## How it works
 ```
