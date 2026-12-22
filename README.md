@@ -14,8 +14,9 @@ how far along the track the cars are, and live points set their relative positio
 **Replay** restarts the animation. **Podium** switches back without changing the standings.
 
 On Predict, **Show predictions** displays confirmed and fun picks as soon as they're submitted,
-with a "3 back Ipswich · 1 draw" summary per game. Draft scores stay private. Once a gameweek
-kicks off, **Reveal** (on Gameweeks) animates everyone's faces into home / draw / away lanes.
+with a "3 back Ipswich · 1 draw" summary per game. After confirming, the entry form disappears;
+your scores are in **Show predictions**. Draft scores stay private. Once a gameweek kicks off,
+**Reveal** (on Gameweeks) animates everyone's faces into home / draw / away lanes.
 
 The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
 

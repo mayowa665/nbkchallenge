@@ -1187,16 +1187,6 @@
   const weekDone = (gw, player) =>
     gw.fixtures.some(f => pickedIn(f, player)) && gw.fixtures.every(f => f.locked || pickedIn(f, player));
 
-  function buildMyPicks(gw, player) {
-    return h("ul", { class: "card my-picks" }, gw.fixtures.filter(f => pickedIn(f, player)).map(f => {
-      const slot = f.picks[player];
-      return h("li", {},
-        h("span", {}, `${f.home} v ${f.away}`),
-        h("b", {}, scoreText(slot.shown.home, slot.shown.away)),
-        slot.shownKind === "fun" && slot.shown.reason === "late" && h("span", { class: "tag fun" }, "Late"));
-    }));
-  }
-
   function buildPredictStatus(m, gw) {
     const player = state.player;
     const sub = gw.submissions[player];
@@ -1216,7 +1206,6 @@
           h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
         h("p", { class: "deadline-line" }, icon("ban"), `Can't go last: ${cantGoLastText(m, gw)}`)),
       h("p", { class: `mine ${done && sub.status !== "submitted" ? "draft" : sub.status}` }, icon(mine[0]), h("span", {}, h("strong", {}, mine[1]), mine[2] && h("small", {}, mine[2]))),
-      done && buildMyPicks(gw, player),
       !done && (advice.blocked || advice.messages.length > 0) && h("div", { class: `alert ${advice.blocked ? "error" : advice.level}` },
         icon(advice.blocked ? "ban" : ADVICE_ICON[advice.level] || "info"),
         h("div", {}, advice.blocked && h("strong", {}, "These picks won't count"), advice.messages.map(text => h("p", {}, text)))),
