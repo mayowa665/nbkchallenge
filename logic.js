@@ -4,7 +4,7 @@
  *
  * buildModel(board, nowMs) turns the get_board() payload into everything the page shows:
  * gameweeks (status, deadline, restrictions, submissions, compliance), the league table,
- * the "fun" table (as if late/draft picks counted) and the stats.
+ * the "fun" table (as if non-counting submissions counted) and the stats.
  */
 (function (root, factory) {
   const api = factory();
@@ -140,7 +140,7 @@
     if (restricted) {
       level = "warn";
       messages.push(
-        "You're restricted this week: submit before deadline day and don't be the last to submit, or your week scores 0.",
+        "Can't go last: submit before deadline day and don't be the last to submit, or your week scores 0.",
       );
       const others = model.players.filter(p => p !== player);
       if (others.every(p => gw.submissions[p].status === "submitted")) {
@@ -149,7 +149,7 @@
       }
     } else if (!gw.restriction.known) {
       level = "info";
-      messages.push("Restrictions for this week are decided when the previous gameweek's deadline passes.");
+      messages.push("Who can't go last is decided when the previous gameweek's deadline passes.");
     }
     return { blocked: false, level, reason: restricted ? "restricted" : null, messages };
   }
@@ -166,14 +166,14 @@
       .map(p => p.name);
     const hasPin = Object.fromEntries((board.players || []).map(p => [p.name, !!p.has_pin]));
 
-    // picks: fixtureId -> player -> { confirmed, fun, draft }
+    // picks: fixtureId -> player -> { confirmed, fun }
     const picksByFixture = new Map();
     for (const p of board.picks || []) {
-      if (!players.includes(p.player)) continue;
+      if (!players.includes(p.player) || p.kind === "draft") continue;
       const fid = Number(p.fixture_id);
       if (!picksByFixture.has(fid)) picksByFixture.set(fid, {});
-      const slot = (picksByFixture.get(fid)[p.player] ||= { confirmed: null, fun: null, draft: null });
-      const kind = ["confirmed", "fun", "draft"].includes(p.kind) ? p.kind : "confirmed";
+      const slot = (picksByFixture.get(fid)[p.player] ||= { confirmed: null, fun: null });
+      const kind = p.kind === "fun" ? "fun" : "confirmed";
       slot[kind] = {
         home: Number(p.home_pred), away: Number(p.away_pred),
         reason: p.reason || null, updatedAt: p.updated_at || null,
@@ -341,15 +341,14 @@
     const slots = picksByFixture.get(Number(f.id)) || {};
     const picks = {};
     for (const p of players) {
-      const s = slots[p] || { confirmed: null, fun: null, draft: null };
+      const s = slots[p] || { confirmed: null, fun: null };
       const withPoints = pick => pick && { ...pick, points: actual ? pointsFor([pick.home, pick.away], actual, scoring) : null };
       const confirmed = withPoints(s.confirmed);
       const fun = withPoints(s.fun);
-      const draft = withPoints(s.draft);
-      const shown = confirmed || fun || draft || null;
+      const shown = confirmed || fun;
       picks[p] = {
-        confirmed, fun, draft, shown,
-        shownKind: confirmed ? "confirmed" : fun ? "fun" : draft ? "draft" : null,
+        confirmed, fun, shown,
+        shownKind: confirmed ? "confirmed" : fun ? "fun" : null,
         counted: false,
       };
     }

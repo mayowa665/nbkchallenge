@@ -55,6 +55,23 @@ test("scores the real Week 1 and Week 2 picks", () => {
   assert.equal(m.currentGameweek.submissions.Sam.status, "submitted");
 });
 
+test("open gameweeks keep confirmed and fun scores visible without exposing drafts or awarding points", () => {
+  const b = board({ subsA: allSubmitA, picks: [
+    pick("Mayowa", 2, 1, 1),
+    pick("Mayowa", 2, 2, 0, "fun", "late"),
+    pick("Con", 2, 4, 4, "draft"),
+  ] });
+  Object.assign(b.fixtures[1], { status: "SCHEDULED", home_score: null, away_score: null });
+  const m = L.buildModel(b, "2027-04-02T10:00:00Z");
+  const week = m.currentGameweek;
+  assert.equal(week.key, "B");
+  assert.deepEqual(week.fixtures[0].picks.Mayowa.confirmed.home, 1);
+  assert.equal(week.fixtures[0].picks.Mayowa.fun.home, 2);
+  assert.equal(week.fixtures[0].picks.Con.shown, null);
+  assert.equal(week.fixtures[0].picks.Mayowa.counted, false);
+  assert.equal(week.points.Mayowa, 0);
+});
+
 test("points: exact 3, result 1, wrong 0", () => {
   assert.equal(L.pointsFor([2, 1], [2, 1]), 3);
   assert.equal(L.pointsFor([3, 0], [2, 1]), 1);

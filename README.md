@@ -13,8 +13,8 @@ On Table, **Wacky** switches the podium to an animated race. Season progress set
 how far along the track the cars are, and live points set their relative positions.
 **Replay** restarts the animation. **Podium** switches back without changing the standings.
 
-On Predict, **Turn on notifications** sends deadline reminders, restriction warnings, "picks are
-in" and NBK changes to that phone. Setup is in [DEPLOYMENT.md](DEPLOYMENT.md#phone-notifications-one-off-setup).
+On Predict, **Show predictions** displays confirmed and fun picks as soon as they're submitted.
+Draft scores stay private.
 
 The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
 
@@ -30,11 +30,9 @@ The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2
   17:00 the day before it kicks off.
 - **The last-submitter rule:** whoever submitted last in a gameweek (or didn't submit at all)
   can't submit **last** or **on deadline day** the following gameweek. Breaking this rule means
-  that player scores 0 for the week. The page shows who is restricted each week.
+  that player scores 0 for the week. Look for **Can't go last** on the page.
 - **PIN:** the first time you use the page you set a PIN. Your picks only count once you confirm
   them with your PIN. Without a PIN they're saved as a draft, which never counts.
-- Picks stay hidden until the deadline. Anyone can see who has submitted, saved a draft or done
-  nothing.
 
 ## How it works
 ```

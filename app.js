@@ -30,7 +30,7 @@
    *   label   optional display name, when it should differ from the name stored in the database
    */
   const PLAYER_LOOK = {
-    "Mayowa":       { colour: "#A374FF", shape: "circle",  face: "smiley" },   // purple
+    "Mayowa":       { colour: "#A374FF", shape: "circle",  face: "smiley", faceInk: "#FFFFFF" },   // purple
     "Sam":          { colour: "#F26522", shape: "square",  face: "smiley" },   // orange
     "Con":          { colour: "#A8163A", shape: "hex",     face: "smiley" },   // red (deep crimson)
     "Harris (NBK)": { colour: "#1D56B8", shape: "diamond", face: "smiley", label: "NBK" },   // blue; shown as NBK because he finished NBK last year
@@ -314,33 +314,10 @@
       setPin: (player, pin) => rpc("set_pin", { p_player: player, p_pin: pin }),
       submitPicks: (player, pin, picks) => rpc("submit_picks", { p_player: player, p_pin: pin, p_picks: picks }),
       myPicks: (player, pin) => rpc("my_picks", { p_player: player, p_pin: pin }),
-      savePush: (player, pin, sub) => rpc("save_push", {
-        p_player: player, p_pin: pin, p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth,
-      }),
-      removePush: endpoint => rpc("remove_push", { p_endpoint: endpoint }),
     };
   }
 
   const api = liveApi();
-
-  // ---------- notifications (Web Push via sw.js) ----------
-  const PUSH_KEY = (window.NBK_CONFIG || {}).VAPID_PUBLIC_KEY || "";
-  const push = { reg: null, on: false };
-  const pushSupported = () => !!PUSH_KEY && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  function b64urlBytes(s) {
-    const bin = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
-    return Uint8Array.from(bin, c => c.charCodeAt(0));
-  }
-  async function initPush() {
-    if (!PUSH_KEY || !("serviceWorker" in navigator)) return;
-    try {
-      push.reg = await navigator.serviceWorker.register("sw.js");
-      push.on = !!(push.reg.pushManager && await push.reg.pushManager.getSubscription());
-    } catch { push.reg = null; }
-    syncPredict();
-  }
 
   // ---------- 5. state, clock, loading ----------
   const state = {
@@ -543,7 +520,12 @@
   }
   const lookOf = player => PLAYER_LOOK[player] || DEFAULT_LOOK;
   const lookStyle = player => `--tok:${lookOf(player).colour};--tok-ink:${inkOn(lookOf(player).colour)}`;
-  const face = player => art("0 0 48 48", faceMarkup(lookOf(player)), { class: "face" });
+  const face = player => {
+    const look = lookOf(player);
+    return art("0 0 48 48", faceMarkup(look), {
+      class: "face", ...(look.faceInk && { style: `--face-ink:${look.faceInk}` }),
+    });
+  };
   function token(player, mood) {
     return h("span", { class: "tok", "data-mood": mood || "ok", style: lookStyle(player), "aria-hidden": "true" }, face(player));
   }
@@ -901,19 +883,19 @@
   /** The Replay button doubles as Skip while an animation is running. */
   function syncReplay() {
     const button = $("#nbk-action");
-    if (!button) return;
-    button.replaceChildren(icon(moment.playing ? "skip" : "play"), moment.playing ? "Skip" : "Replay");
+    const m = state.model;
+    button.hidden = !m || (state.wacky
+      ? typeof Element.prototype.animate !== "function"
+      : !m.nbkChange || !m.nbkChange.current.length);
+    mount(button, () => [icon(moment.playing ? "skip" : "play"), moment.playing ? "Skip" : "Replay"]);
     button.setAttribute("aria-label", moment.playing ? "Skip animation" : "Replay animation");
   }
 
   function buildLeagueFoot(m) {
     const { finished, total } = m.progress;
     const share = total ? finished / total : 0;
-    const canReplay = !!m.nbkChange && m.nbkChange.current.length > 0 && !still();
     return h("div", { class: "progress" },
-      h("div", { class: "progress-row" },
-        h("span", {}, `${finished} of ${plural(total, "game")} played`),
-        canReplay && h("button", { type: "button", class: "btn small quiet", id: "nbk-action", "aria-label": "Replay animation" }, icon("play"), "Replay")),
+      h("div", { class: "progress-row" }, h("span", {}, `${finished} of ${plural(total, "game")} played`)),
       h("div", { class: "progress-bar", "aria-hidden": "true" }, h("i", { style: `--p:${share.toFixed(3)}` })));
   }
 
@@ -988,7 +970,7 @@
     $("#scene-wrap").hidden = !m || !!state.wacky;
     $("#league-foot").hidden = state.wacky;
     $("#wacky-track").hidden = !m || !state.wacky;
-    $("#race-replay").hidden = !m || !state.wacky;
+    $("#table-actions").hidden = !m;
     $("#visual-toggle").hidden = !m;
     $("#visual-toggle").textContent = state.wacky ? "Podium" : "Wacky";
     if (m && state.wacky) renderRace(m);
@@ -1023,7 +1005,7 @@
   };
 
   /** Who is restricted in a gameweek, as short text. */
-  function restrictedText(m, gw) {
+  function cantGoLastText(m, gw) {
     const r = gw.restriction;
     const prev = m.gameweeks.find(g => g.key === r.fromKey);
     if (!prev) return "nobody";
@@ -1044,7 +1026,7 @@
               h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
             h("p", { class: "strip-sub" },
               gw.isDeadlineDay && h("span", { class: "tag restricted" }, icon("alert"), "Deadline day"),
-              h("span", {}, `Restricted: ${restrictedText(m, gw)}`)),
+              h("span", {}, `Can't go last: ${cantGoLastText(m, gw)}`)),
           ]
           : h("p", { class: "strip-main" }, h("strong", {}, m.gameweeks.length ? "Season complete" : "No fixtures yet")),
         state.refreshError
@@ -1068,8 +1050,6 @@
     const pending = prev ? `Decided when ${prev.label}'s deadline passes` : "";
     const lastText = !prev ? "n/a" : !r.known ? pending
       : (prev.lastSubmitters || []).length ? listNames(prev.lastSubmitters) : "None recorded";
-    const restricted = !prev ? "Nobody" : !r.known ? pending
-      : r.players.length ? `${listNames(r.players)} — can't submit on deadline day (${fmtDay(gw.deadlineUtc)}) or be last` : "Nobody";
     return h("section", { class: "card week-card", "aria-labelledby": "week-title" },
       h("h3", { id: "week-title" }, gw.label, h("span", { class: "week-sub" }, gw.title)),
       h("p", { class: "deadline" },
@@ -1078,18 +1058,17 @@
         h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
       gw.isDeadlineDay && h("div", { class: "alert warn" }, icon("alert"), h("div", {},
         h("strong", {}, "Deadline day"),
-        h("p", {}, `Picks lock at ${fmtTime(gw.deadlineUtc)} today.${r.players.length ? ` ${listNames(r.players)} can't submit today (restricted).` : ""}`))),
-      h("dl", { class: "facts" },
-        h("div", {}, h("dt", {}, prev ? `Last to submit in ${prev.label}` : "Last to submit"), h("dd", {}, lastText)),
-        h("div", {}, h("dt", {}, "Restricted this week"), h("dd", {}, restricted))),
+        h("p", {}, `Picks lock at ${fmtTime(gw.deadlineUtc)} today.`))),
+      prev && h("dl", { class: "facts" },
+        h("dt", {}, `Last to submit in ${prev.label}`), h("dd", {}, lastText),
+        r.players.length > 0 && h("dd", {}, `${listNames(r.players)} can't submit on deadline day (${fmtDay(gw.deadlineUtc)}) or go last.`)),
       h("ul", { class: "status-list", "aria-label": `${gw.label} submissions` }, m.players.map(p => {
         const sub = gw.submissions[p];
         const s = STATUS[sub.status];
         return h("li", { class: sub.status },
           h("span", { class: "st-ico" }, icon(s.icon)),
           h("span", { class: "st-name" }, nameOf(p)),
-          h("span", { class: "st-state" }, s.text, sub.submittedAt ? [" · ", timeEl(sub.submittedAt)] : null,
-            r.players.includes(p) ? " · restricted" : null));
+          h("span", { class: "st-state" }, s.text, sub.submittedAt ? [" · ", timeEl(sub.submittedAt)] : null));
       })),
       h("button", { type: "button", class: "btn small", id: "week-predict", "data-predict": gw.key }, `Predict ${gw.label}`));
   }
@@ -1218,7 +1197,7 @@
           !gw.deadlinePassed && !isCurrent && h("span", { class: "tag provisional" }, "Provisional")),
         h("p", { class: "deadline-line" }, icon("clock"), "Deadline ", timeEl(gw.deadlineUtc), " UK ·",
           h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
-        h("p", { class: "deadline-line" }, icon("ban"), `Restricted: ${restrictedText(m, gw)}`)),
+        h("p", { class: "deadline-line" }, icon("ban"), `Can't go last: ${cantGoLastText(m, gw)}`)),
       h("p", { class: `mine ${sub.status}` }, icon(mine[0]), h("span", {}, h("strong", {}, mine[1]), mine[2] && h("small", {}, mine[2]))),
       (advice.blocked || advice.messages.length > 0) && h("div", { class: `alert ${advice.blocked ? "error" : advice.level}` },
         icon(advice.blocked ? "ban" : ADVICE_ICON[advice.level] || "info"),
@@ -1278,14 +1257,13 @@
       h("div", { class: "alert error", id: "form-error", role: "alert", hidden: true }, icon("alert"), h("p", { id: "form-error-text" })),
       h("div", { class: "submit-actions" },
         h("button", { type: "submit", class: "btn primary big", id: "submit-btn" }, "Save draft"),
-        h("button", { type: "button", class: "btn quiet", id: "load-btn" }, "Load my saved picks"),
-        PUSH_KEY && h("button", { type: "button", class: "btn quiet", id: "notify-btn" }, "Turn on notifications")),
+        h("button", { type: "button", class: "btn quiet", id: "load-btn" }, "Load my saved picks")),
       h("p", { class: "help" }, `Forgotten PIN? Ask ${ADMIN} to reset it.`));
   }
 
   const FUN_REASON = {
     late: "deadline passed",
-    restricted_deadline_day: "restricted, submitted on deadline day",
+    restricted_deadline_day: "submitted on deadline day under the last-submitter rule",
   };
 
   function buildResult(gw) {
@@ -1332,9 +1310,20 @@
       state.predictGw = null;
       if (ready) toast("The deadline for that gameweek has passed.");
     }
-    const gw = ready ? selectedGw(m) : null;
-    body.hidden = !ready;
-    if (!ready) return;
+    const gw = ready ? selectedGw(m) : m.currentGameweek;
+    body.hidden = !ready && !gw;
+    $("#predict-form").hidden = !ready;
+    const predictions = $("#predictions");
+    predictions.hidden = !gw;
+    if (predictions.dataset.week !== gw?.key) {
+      predictions.open = false;
+      predictions.dataset.week = gw?.key || "";
+    }
+    mount($("#prediction-grid"), () => gw && buildGrid(m, gw, true));
+    if (!ready) {
+      for (const id of ["predict-gw", "predict-status", "predict-result"]) mount($(`#${id}`), () => null);
+      return;
+    }
     if (!gw) {
       mount($("#predict-gw"), () => h("p", { class: "empty" }, "No open gameweeks."));
       for (const id of ["predict-status", "predict-fixtures", "predict-submit", "predict-result"]) mount($(`#${id}`), () => null);
@@ -1392,12 +1381,6 @@
       if (button.textContent !== label) button.textContent = label;
       button.disabled = state.busy || open === 0;
       $("#load-btn").disabled = state.busy;
-    }
-    const notify = $("#notify-btn");
-    if (notify) {
-      const label = push.on ? "Turn off notifications" : "Turn on notifications";
-      if (notify.textContent !== label) notify.textContent = label;
-      notify.disabled = state.busy;
     }
     const setup = $("#pin-setup-btn");
     if (setup) setup.disabled = state.busy;
@@ -1595,72 +1578,6 @@
       return;
     }
     if (e.target.closest("#load-btn")) loadSavedPicks();
-    if (e.target.closest("#notify-btn")) toggleNotifications();
-  }
-
-  async function toggleNotifications() {
-    if (state.busy || !state.player) return;
-    clearFormError();
-    if (!pushSupported()) {
-      toast(isIos() && PUSH_KEY
-        ? "On iPhone: Share → Add to Home Screen, then open NBK from your Home Screen to turn on notifications."
-        : "This browser can't show notifications.", "error");
-      return;
-    }
-    if (push.on) {
-      setBusy(true);
-      try {
-        const reg = push.reg || await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
-        if (sub) {
-          await api.removePush(sub.endpoint);
-          await sub.unsubscribe();
-        }
-        push.on = false;
-        setBusy(false);
-        toast("Notifications off on this device.", "ok");
-      } catch (err) {
-        setBusy(false);
-        showFormError(describeWriteError(err));
-      }
-      return;
-    }
-    const pinInput = $("#pin");
-    const pin = state.pin.trim();
-    if (!pin) {
-      fieldError(pinInput, "Enter your PIN to turn on notifications.");
-      pinInput.focus();
-      return;
-    }
-    const player = state.player;
-    setBusy(true);
-    try {
-      // iOS only allows the permission prompt straight from the tap, so ask first.
-      const permission = Notification.permission === "default"
-        ? await Notification.requestPermission()
-        : Notification.permission;
-      if (permission !== "granted") {
-        setBusy(false);
-        toast("Notifications are blocked. Allow them for NBK in your phone's settings.", "error");
-        return;
-      }
-      const reg = push.reg || await navigator.serviceWorker.register("sw.js");
-      push.reg = reg;
-      await navigator.serviceWorker.ready;
-      const sub = (await reg.pushManager.getSubscription()) ||
-        await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlBytes(PUSH_KEY) });
-      await api.savePush(player, pin, sub.toJSON());
-      push.on = true;
-      setBusy(false);
-      toast(`Notifications on for ${nameOf(player)}.`, "ok");
-    } catch (err) {
-      setBusy(false);
-      const message = describeWriteError(err);
-      if (/pin/i.test((err && err.message) || "")) {
-        fieldError(pinInput, message);
-        pinInput.focus();
-      } else showFormError(message);
-    }
   }
 
   async function loadSavedPicks() {
@@ -1806,8 +1723,7 @@
     const score = scoreText(pick.home, pick.away);
     const pts = pick.points;
     if (slot.shownKind !== "confirmed") {
-      const why = slot.shownKind === "draft" ? "unconfirmed draft"
-        : pick.reason === "restricted_deadline_day" ? "submitted on deadline day while restricted" : "late pick";
+      const why = pick.reason === "restricted_deadline_day" ? "submitted on deadline day under the last-submitter rule" : "late pick";
       return h("span", { class: "pick fun" },
         h("span", { class: "pick-score" }, score),
         h("span", { class: "tag fun" }, "fun"),
@@ -1826,12 +1742,23 @@
       pts != null && [h("span", { class: `pts ${cls}`, "aria-hidden": "true" }, pts > 0 ? `+${pts}` : "0"), h("span", { class: "sr-only" }, spoken)]);
   }
 
-  function buildGrid(m, gw) {
+  function predictionCell({ confirmed, fun }) {
+    if (!confirmed && !fun) return h("span", { class: "pick none", "aria-label": "No pick" }, "—");
+    const score = pick => h("span", { class: "pick-score" }, scoreText(pick.home, pick.away));
+    return h("span", { class: "prediction-scores" },
+      confirmed && score(confirmed),
+      fun && h("span", { class: "pick" }, score(fun),
+        fun.reason === "late" && h("span", { class: "tag fun" }, "Late"),
+        h("span", { class: "sr-only" }, "Doesn't count")));
+  }
+
+  function buildGrid(m, gw, predictionsOnly = false) {
     return h("div", { class: "grid-wrap" }, h("table", { class: "grid" },
-      h("caption", { class: "sr-only" }, `${gw.label}: everyone's picks and points`),
+      h("caption", { class: "sr-only" }, `${gw.label}: ${predictionsOnly ? "predictions" : "everyone's picks and points"}`),
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Fixture"), m.players.map(p => h("th", { scope: "col" }, token(p, "ok"), nameOf(p))))),
-      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f), m.players.map(p => h("td", {}, pickCell(f, p, m.season.scoring)))))),
-      h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), m.players.map(p => {
+      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f), m.players.map(p => h("td", {},
+        predictionsOnly ? predictionCell(f.picks[p]) : pickCell(f, p, m.season.scoring)))))),
+      !predictionsOnly && h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), m.players.map(p => {
         const how = gw.compliance[p].state;
         return h("td", {}, h("b", {}, gw.points[p]), (how === "void" || how === "missed") && h("span", { class: "cell-note" }, how));
       })))));
@@ -1843,7 +1770,7 @@
       const c = gw.compliance[p];
       if (c.state === "missed") notes.push(h("li", { class: "missed" }, icon("x"), h("span", {}, h("strong", {}, nameOf(p)), ": Missed")));
       else if (c.state === "void") {
-        const why = c.reason === "restricted_deadline_day" ? "submitted on deadline day while restricted" : "restricted and submitted last";
+        const why = c.reason === "restricted_deadline_day" ? "submitted on deadline day under the last-submitter rule" : "went last two weeks in a row";
         notes.push(h("li", { class: "void" }, icon("ban"), h("span", {}, h("strong", {}, nameOf(p)), `: Void — ${why}`)));
       }
     }
@@ -1860,9 +1787,9 @@
     const meta = h("div", { class: "gw-meta" },
       h("p", {}, icon("clock"), h("strong", {}, "Deadline:"), timeEl(gw.deadlineUtc), "UK",
         !gw.deadlinePassed && ["·", h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })]),
-      restricted && h("p", {}, icon("ban"), h("strong", {}, "Restricted:"), restricted),
+      restricted && h("p", {}, icon("ban"), h("strong", {}, "Can't go last:"), restricted),
       gw.deadlinePassed && h("p", {}, icon("hourglass"), h("strong", {}, "Last to submit:"),
-        last.length ? listNames(last) : "none recorded", last.length && next ? `(restricted in ${next.label})` : null));
+        last.length ? listNames(last) : "none recorded", last.length && next ? `(can't go last in ${next.label})` : null));
 
     if (gw.deadlinePassed) {
       return [meta, buildGrid(m, gw), buildGwNotes(m, gw),
@@ -1882,7 +1809,6 @@
         h("span", { class: "fl-teams" }, `${f.home} v ${f.away}`),
         h("span", { class: "fl-when" }, timeEl(f.kickoffUtc)),
         h("span", { class: "fl-comp" }, compLabel(f))))),
-      h("p", { class: "help" }, "Picks are hidden until the deadline."),
       h("button", { type: "button", class: "btn small", id: `gwp-${safeId(gw.key)}`, "data-predict": gw.key }, `Predict ${gw.label}`),
     ];
   }
@@ -2149,12 +2075,9 @@
       if (state.wacky) startRace();
       return;
     }
-    if (e.target.closest("#race-replay")) {
-      startRace();
-      return;
-    }
     if (e.target.closest("#nbk-action")) {
-      if (moment.playing) stopMoment(true);
+      if (state.wacky) startRace();
+      else if (moment.playing) stopMoment(true);
       else startMoment(false);
       return;
     }
@@ -2236,7 +2159,6 @@
     }
     render();
     refresh();
-    initPush();
     setInterval(tick, 1000);
     setInterval(() => { if (state.board) rebuild(); }, 30000);
     setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 60000);

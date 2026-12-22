@@ -50,13 +50,10 @@
     </div>
 
     <section id="panel-table" class="panel" role="tabpanel" aria-labelledby="tab-table" tabindex="0">
-      <div class="panel-head">
-        <h2 class="panel-title">Table</h2>
-        <div class="table-actions">
-          <div id="live-slot"></div>
-          <button type="button" class="btn small quiet" id="race-replay" aria-label="Replay race" hidden>Replay</button>
-          <button type="button" class="btn small quiet" id="visual-toggle" aria-controls="wacky-track scene-wrap" hidden>Wacky</button>
-        </div>
+      <div class="table-actions" id="table-actions" hidden>
+        <div id="live-slot"></div>
+        <button type="button" class="btn small quiet" id="visual-toggle" aria-controls="wacky-track scene-wrap" hidden>Wacky</button>
+        <button type="button" class="btn small quiet" id="nbk-action" aria-label="Replay animation" hidden>Replay</button>
       </div>
       <div class="table-grid">
         <div class="table-visual">
@@ -76,11 +73,17 @@
     </section>
 
     <section id="panel-predict" class="panel" role="tabpanel" aria-labelledby="tab-predict" tabindex="0" hidden>
-      <h2 class="panel-title">Predict</h2>
       <div id="predict-who"><p class="placeholder" aria-busy="true">Loading…</p></div>
       <div id="predict-body" hidden>
         <div id="predict-gw"></div>
         <div id="predict-status"></div>
+        <details class="card gw" id="predictions" hidden>
+          <summary>
+            <strong>Show predictions</strong>
+            <svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="gw-body" id="prediction-grid"></div>
+        </details>
         <form id="predict-form" novalidate>
           <div id="predict-fixtures"></div>
           <div id="predict-submit"></div>
@@ -90,19 +93,16 @@
     </section>
 
     <section id="panel-gameweeks" class="panel" role="tabpanel" aria-labelledby="tab-gameweeks" tabindex="0" hidden>
-      <h2 class="panel-title">Gameweeks</h2>
       <div id="gw-tools"></div>
       <div id="gw-list"><p class="placeholder" aria-busy="true">Loading…</p></div>
       <div id="gw-postponed"></div>
     </section>
 
     <section id="panel-stats" class="panel" role="tabpanel" aria-labelledby="tab-stats" tabindex="0" hidden>
-      <h2 class="panel-title">Stats</h2>
       <div id="stats-body"><p class="placeholder" aria-busy="true">Loading…</p></div>
     </section>
 
     <section id="panel-rules" class="panel" role="tabpanel" aria-labelledby="tab-rules" tabindex="0" hidden>
-      <h2 class="panel-title">Rules</h2>
 
       <div class="rules">
         <article class="rule card">
@@ -147,8 +147,8 @@
 
         <article class="rule card">
           <h3>Last-submitter rule</h3>
-          <p>Whoever submitted last in the previous gameweek is <strong>restricted</strong> this week. Anyone who didn't submit counts as last.</p>
-          <p>A restricted player:</p>
+          <p>Whoever submitted last in the previous gameweek gets <strong>Can't go last</strong> this week. Anyone who didn't submit counts as last.</p>
+          <p>This player:</p>
           <ol>
             <li>can't submit on deadline day, and</li>
             <li>can't be the last to submit.</li>
@@ -166,17 +166,9 @@
             <li>Choose your name once. It's remembered on this device.</li>
             <li>First time, set a PIN. It only stops others submitting for you.</li>
             <li>Enter your PIN and press Submit to <strong>confirm</strong> your picks.</li>
-            <li>Submit without a PIN and the picks are saved as a <strong>draft</strong>: it doesn't count, and nobody else can see it until the deadline.</li>
+            <li>Submit without a PIN and the picks are saved as a private <strong>draft</strong> that doesn't count.</li>
           </ol>
           <p>Your submission time is your last confirmed submit. You can change picks until the deadline, but confirming again resets your submission time, which matters for the last-submitter rule.</p>
-        </article>
-
-        <article class="rule card">
-          <h3>Visibility</h3>
-          <ul>
-            <li>Nobody can see anyone else's picks until the deadline passes.</li>
-            <li>Everyone can see who has submitted, who has a draft and who hasn't started.</li>
-          </ul>
         </article>
 
         <article class="rule card">
@@ -187,7 +179,6 @@
     </section>
 
     <section id="panel-alternate" class="panel" role="tabpanel" aria-labelledby="tab-alternate" tabindex="0" hidden>
-      <h2 class="panel-title">Alternate table</h2>
       <div id="alternate-body"></div>
     </section>
   </main>

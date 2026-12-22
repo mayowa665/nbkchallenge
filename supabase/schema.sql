@@ -12,7 +12,7 @@
 --     gameweek's first match) are stored as "fun" picks (reason 'late').
 --   * A player who submitted last in the previous gameweek can't submit on
 --     deadline day: those picks are stored as "fun" (reason 'restricted_deadline_day').
---   * Nobody can read anyone else's picks until the fixture's lock has passed.
+--   * Confirmed and fun picks are public immediately. Draft scores are private.
 -- "Mustn't be last" is judged after the deadline by the page (logic.js).
 -- ============================================================================
 
@@ -103,22 +103,11 @@ create table if not exists public.submissions (
   primary key (player, gameweek_key)
 );
 
--- Phone notifications (Web Push). One row per device that opted in. Only the
--- sync job (service role) can read these; the page can only add/remove its own.
-create table if not exists public.push_subs (
-  endpoint    text primary key,
-  player      text not null references public.players(name) on update cascade on delete cascade,
-  p256dh      text not null,
-  auth        text not null,
-  created_at  timestamptz not null default now()
-);
-
--- Notifications already sent (so each goes out once) plus small sender state.
-create table if not exists public.push_log (
-  key      text primary key,
-  value    text,
-  sent_at  timestamptz not null default now()
-);
+-- Retire Web Push and remove the saved device subscriptions.
+drop function if exists public.save_push(text, text, text, text, text);
+drop function if exists public.remove_push(text);
+drop table if exists public.push_subs;
+drop table if exists public.push_log;
 
 -- The old shared-PIN functions are replaced by per-player PINs.
 drop function if exists public.submit_prediction(text, text, int, int, int);
@@ -405,43 +394,7 @@ begin
 end;
 $$;
 
--- Turn on notifications for this device, PIN-checked. Re-saving the same device
--- under another player moves it to that player.
-create or replace function public.save_push(p_player text, p_pin text, p_endpoint text, p_p256dh text, p_auth text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, extensions
-as $$
-begin
-  perform public.nbk_check_pin(p_player, p_pin);
-  if p_endpoint is null or p_endpoint !~ '^https://' or length(p_endpoint) > 1000
-     or coalesce(p_p256dh, '') = '' or coalesce(p_auth, '') = ''
-     or length(p_p256dh) > 200 or length(p_auth) > 100 then
-    raise exception 'Invalid notification subscription';
-  end if;
-  insert into public.push_subs (endpoint, player, p256dh, auth)
-  values (p_endpoint, p_player, p_p256dh, p_auth)
-  on conflict (endpoint) do update
-    set player = excluded.player, p256dh = excluded.p256dh, auth = excluded.auth, created_at = now();
-  return jsonb_build_object('ok', true);
-end;
-$$;
-
--- Turn off notifications for this device. The endpoint is a long random URL only
--- the device knows, so it doubles as the proof of ownership.
-create or replace function public.remove_push(p_endpoint text)
-returns jsonb
-language sql
-security definer
-set search_path = public
-as $$
-  with gone as (delete from public.push_subs where endpoint = p_endpoint returning 1)
-  select jsonb_build_object('ok', true, 'removed', (select count(*) from gone));
-$$;
-
--- Everything the page needs in one call. Picks are only included once a fixture's
--- lock has passed, so nobody can peek before the deadline.
+-- Everything the page needs in one call. Draft scores are only returned by my_picks.
 create or replace function public.get_board()
 returns jsonb
 language sql
@@ -515,8 +468,7 @@ as $$
       ))
       from public.picks p
       join fx f on f.id = p.fixture_id
-      left join gw g on g.key = f.gameweek_key
-      where now() >= least(coalesce(f.lock_utc, g.deadline_utc, f.kickoff_utc), f.kickoff_utc)
+      where p.kind in ('confirmed', 'fun')
     ), '[]'::jsonb)
   );
 $$;
@@ -533,11 +485,8 @@ alter table public.fixtures    enable row level security;
 alter table public.picks       enable row level security;
 alter table public.submissions enable row level security;
 alter table public.predictions enable row level security;
-alter table public.push_subs   enable row level security;
-alter table public.push_log    enable row level security;
 
-revoke all on public.app_config, public.players, public.gameweeks, public.picks, public.submissions,
-  public.push_subs, public.push_log
+revoke all on public.app_config, public.players, public.gameweeks, public.picks, public.submissions
   from anon, authenticated;
 
 drop policy if exists "read fixtures" on public.fixtures;
@@ -549,13 +498,10 @@ grant execute on function public.get_board() to anon, authenticated;
 grant execute on function public.set_pin(text, text) to anon, authenticated;
 grant execute on function public.submit_picks(text, text, jsonb) to anon, authenticated;
 grant execute on function public.my_picks(text, text) to anon, authenticated;
-grant execute on function public.save_push(text, text, text, text, text) to anon, authenticated;
-grant execute on function public.remove_push(text) to anon, authenticated;
 
 grant select, insert, update, delete on
   public.app_config, public.players, public.gameweeks, public.fixtures,
-  public.picks, public.submissions, public.predictions,
-  public.push_subs, public.push_log
+  public.picks, public.submissions, public.predictions
   to service_role;
 
 -- ---------------------------------------------------------------------------

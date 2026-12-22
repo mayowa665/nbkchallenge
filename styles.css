@@ -220,8 +220,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .face .body { fill: var(--tok, #CFC9BA); stroke: var(--tok-edge); stroke-width: 3; stroke-linejoin: round; }
 .face .shine { fill: none; stroke: rgba(255, 255, 255, .7); stroke-width: 3; stroke-linecap: round; }
 .face .f { display: none; }
-.face .ln { fill: none; stroke: var(--tok-ink, var(--sink)); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-.face .fl { fill: var(--tok-ink, var(--sink)); }
+.face .ln { fill: none; stroke: var(--face-ink, var(--tok-ink, var(--sink))); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.face .fl { fill: var(--face-ink, var(--tok-ink, var(--sink))); }
 .face .wh { fill: #fff; stroke: #14221B; stroke-width: 2; }
 .face .pupil { fill: #14221B; }
 [data-mood="ok"] > .face .rest,
@@ -306,8 +306,6 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 
 .panel { display: grid; gap: .9rem; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .panel:focus-visible { outline-offset: 6px; border-radius: 12px; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.panel-title { font-weight: 800; letter-spacing: -.01em; font-size: 1.55rem; line-height: 1.15; }
 .panel h3 { font-weight: 800; font-size: 1.15rem; line-height: 1.25; }
 .live-pill { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .7rem; border-radius: 999px; background: var(--live); color: var(--on-live); font-size: .82rem; font-weight: 700; }
 
@@ -321,6 +319,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .table-grid, .table-visual, .table-data { display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .classic { container-type: inline-size; }
 .table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
+#live-slot { margin-inline-end: auto; }
 .race { display: grid; gap: .55rem; padding: .65rem; margin: 0; list-style: none; background: var(--card); border: 2px solid var(--edge); border-radius: var(--r-md); }
 .race-lane p { display: flex; justify-content: space-between; gap: .5rem; font-weight: 800; }
 .race-road { height: 42px; padding-inline: .3rem 3.4rem; border-radius: 5px; background: repeating-linear-gradient(90deg, #fff 0 9px, transparent 9px 20px) center / 100% 2px no-repeat, #37334A; position: relative; }
@@ -530,10 +529,10 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .deadline-label { font-size: .74rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; width: 100%; }
 .deadline-when { font-weight: 800; font-size: 1.2rem; line-height: 1.2; }
 .deadline .countdown { font-size: 1.05rem; }
-.facts { display: grid; gap: .5rem; }
-.facts div { display: grid; gap: .05rem; }
+.facts { display: grid; gap: .15rem; }
 .facts dt { font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
 .facts dd { font-weight: 600; }
+.facts dd + dd { margin-top: .3rem; }
 .status-list { display: grid; gap: .4rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .status-list li {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .5rem; align-items: center;
@@ -672,6 +671,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .gx-when { display: block; margin-top: .1rem; font-size: .74rem; font-weight: 600; color: var(--ink-2); }
 .gx-when.live { color: var(--bad-fg); }
 .pick { display: inline-grid; justify-items: center; gap: .15rem; }
+.prediction-scores { display: grid; justify-items: center; gap: .35rem; }
 .pick-score { font-weight: 800; font-size: 1rem; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pts { min-width: 1.6rem; padding: 0 .35rem; border: 1.5px solid var(--edge); border-radius: 999px; font-weight: 800; font-size: .74rem; line-height: 1.45; }
 .pts.p3 { background: var(--gold); color: var(--sink); border-color: var(--sink); }
@@ -802,7 +802,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #race-replay { display: none; }
+  #nbk-action { display: none; }
   *, *::before, *::after {
     animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: .001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
