@@ -10,10 +10,12 @@
  *  6 table tab      visual scene, classic table, NBK animations, alternate table
  *  7 deadline info  slim strip (always visible) + week card (Table tab)
  *  8 predict        name, PIN, score entry, submit
- *  9 gameweeks      accordion + picks grid
+ *  9 gameweeks      accordion + picks grid, teletext view, reveal
  * 10 stats
  * 11 rules example, tabs, toasts, confetti
  * 12 boot
+ *
+ * The 90s views (wacky race, teletext, pinball, trump card art) are drawn by retro.js.
  *
  * Rendering rule: build*() functions are pure (model + identity in, DOM out) and are
  * only swapped into the page when their markup changes. Anything the user is in the
@@ -27,13 +29,14 @@
    *   colour  #RRGGBB. Text and features on it switch to dark or white automatically for contrast.
    *   shape   "circle" | "square" | "hex" | "diamond". One each, so players never differ by colour alone.
    *   face    "smiley" | "cool" | "wink"
+   *   car     "bathtub" | "football boot" | "rocket trolley" | "toaster". Used in the race and on the trump cards.
    *   label   optional display name, when it should differ from the name stored in the database
    */
   const PLAYER_LOOK = {
-    "Mayowa":       { colour: "#A374FF", shape: "circle",  face: "smiley", faceInk: "#FFFFFF" },   // purple
-    "Sam":          { colour: "#F26522", shape: "square",  face: "smiley" },   // orange
-    "Con":          { colour: "#A8163A", shape: "hex",     face: "smiley" },   // red (deep crimson)
-    "Harris (NBK)": { colour: "#1D56B8", shape: "diamond", face: "smiley", label: "NBK" },   // blue; shown as NBK because he finished NBK last year
+    "Mayowa":       { colour: "#A374FF", shape: "circle",  face: "smiley", faceInk: "#FFFFFF", car: "bathtub" },   // purple
+    "Sam":          { colour: "#F26522", shape: "square",  face: "smiley", car: "toaster" },   // orange
+    "Con":          { colour: "#A8163A", shape: "hex",     face: "smiley", car: "rocket trolley" },   // red (deep crimson)
+    "Harris (NBK)": { colour: "#1D56B8", shape: "diamond", face: "smiley", car: "football boot", label: "NBK" },   // blue; shown as NBK because he finished NBK last year
   };
   const DEFAULT_LOOK = { colour: "#CFC9BA", shape: "circle", face: "smiley" };   // only for a name not listed above
 
@@ -342,6 +345,11 @@
     openGw: null,
     wacky: false,
     alternate: false,
+    teletext: false,
+    page: null,               // teletext page: 0 the table, n the nth gameweek, null the latest
+    pinball: new Set(),       // gameweeks whose Reveal shows the pinball table instead of the picks
+    trump: "points",          // the stat being compared on the trump cards
+    more: new Set(),          // trump cards with "More" open
   };
   const now = () => Date.now() + state.skew;
 
@@ -467,6 +475,10 @@
       const text = fmtAgo(t - Number(el.dataset.ago));
       if (el.textContent !== text) el.textContent = text;
     }
+    for (const el of $$("[data-clock]")) {
+      const p = dateParts(t);
+      el.textContent = `${p.weekday} ${p.day.padStart(2)} ${p.month}  ${p.hour}:${p.minute}/${String(new Date(t).getSeconds()).padStart(2, "0")}`;
+    }
     if (state.model && t >= state.boundary) rebuild();
   }
 
@@ -539,6 +551,14 @@
   function token(player, mood) {
     return h("span", { class: "tok", "data-mood": mood || "ok", style: lookStyle(player), "aria-hidden": "true" }, face(player));
   }
+  const R = window.NBKRetro && window.NBKRetro({
+    h, art, faceMarkup, lookOf, lookStyle, nameOf, still,
+    format: {
+      name: nameOf, when: fmtDateTime,
+      live: (pick, f) => L.pointsFor([pick.home, pick.away], [Number(f.homeScore), Number(f.awayScore)], state.model.season.scoring),
+    },
+  });
+
   function doorIcon(open) {
     return art("0 0 44 24", open
       ? '<ellipse cx="22" cy="16" rx="17" ry="6.5" fill="#1D130C" stroke="#14221B" stroke-width="2"/><path d="M7 13.5L4 2.5h17l-2 8.5" fill="#D9A05B" stroke="#14221B" stroke-width="2" stroke-linejoin="round"/>'
@@ -876,7 +896,7 @@
     button.hidden = !m || !!state.alternate || (state.wacky
       ? typeof Element.prototype.animate !== "function"
       : !m.nbkChange || !m.nbkChange.current.length);
-    mount(button, () => [icon(moment.playing ? "skip" : "play"), moment.playing ? "Skip" : "Replay"]);
+    mount(button, () => [icon(moment.playing ? "skip" : "play"), h("span", { class: "replay-word" }, moment.playing ? "Skip" : "Replay")]);
     button.setAttribute("aria-label", moment.playing ? "Skip animation" : "Replay animation");
   }
 
@@ -920,50 +940,28 @@
     });
   }
 
-  function renderRace(m) {
-    const lead = Math.max(1, ...m.table.map(r => r.points));
-    const seasonProgress = m.progress.finished / Math.max(1, m.progress.total);
-    const front = 12 + 88 * seasonProgress;
-    flipMount($("#wacky-track"), () => h("ul", { class: "race", "aria-label": "Wacky race standings" },
-      m.players.map(player => {
-        const row = m.table.find(r => r.player === player);
-        return h("li", { class: "race-lane" },
-          h("p", {}, nameOf(player), h("span", {}, `${plural(row.points, "pt")}${row.nbk ? " · NBK" : ""}`)),
-          h("div", { class: "race-road", "aria-hidden": "true" },
-            h("div", { class: "race-course" }, h("span", {
-              class: "race-car", "data-flip": player,
-              style: `--progress:${front * (.4 + .6 * row.points / lead)}%;color:${lookOf(player).colour}`,
-            }, art("0 0 52 30", `
-              <path d="M3 20l4-6h9l6-11h13l8 11h5l2 10H3z" fill="currentColor" stroke="#14221B" stroke-width="2"/>
-              <path d="M22 13l4-7h7l5 7z" fill="#E3ECFB"/>
-              <circle cx="13" cy="24" r="6" fill="#14221B"/><circle cx="41" cy="24" r="6" fill="#14221B"/>
-              <circle cx="13" cy="24" r="2" fill="white"/><circle cx="41" cy="24" r="2" fill="white"/>`)))));
-      })));
+  /** The race from the start: everyone drives in, then the leader litters. */
+  function startRace() {
+    const box = $("#wacky-track");
+    clearTimeout(state.bananas);
+    R.driveIn(box).then(() => {
+      state.bananas = setTimeout(() => { if (state.wacky && !box.hidden && state.tab === "table") R.dropBananas(box); }, 500);
+    }, () => {});   // restarted or reduced motion: nothing to follow up
   }
 
-  function startRace() {
-    if (still()) return;
-    $$(".race-car", $("#wacky-track")).forEach((car, lane) => {
-      if (typeof car.animate !== "function") return;
-      for (const animation of car.getAnimations()) animation.cancel();
-      const distance = car.offsetLeft;
-      car.animate([
-        { transform: `translateX(${-distance}px)`, offset: 0 },
-        { transform: `translateX(${-distance * .48}px) translateY(-2px) rotate(-4deg)`, offset: .6 },
-        { transform: "none" },
-      ], { duration: 1150 + lane * 95, easing: "cubic-bezier(.35,.05,.25,1)", delay: lane * 85, fill: "backwards" });
-    });
+  /** View buttons: mark the one that's showing. */
+  function pressed(group, view) {
+    for (const b of $$("[data-view]", $(group))) b.setAttribute("aria-pressed", String(b.dataset.view === view));
   }
 
   function renderTable() {
     const m = state.model;
     $("#scene-wrap").hidden = !m || !!state.wacky;
-    $("#league-foot").hidden = state.wacky;
     $("#wacky-track").hidden = !m || !state.wacky;
     $("#table-actions").hidden = !m;
-    $("#visual-toggle").hidden = !m || !!state.alternate;
-    $("#visual-toggle").textContent = state.wacky ? "Podium" : "Wacky";
-    if (m && state.wacky) renderRace(m);
+    $("#table-view").hidden = !m || !!state.alternate;
+    pressed("#table-view", state.wacky ? "wacky" : "podium");
+    if (m && state.wacky) flipMount($("#wacky-track"), () => R.buildRace(m));
     if (!m) {
       mount($("#live-slot"), () => null);
       mount($("#classic"), () => state.status === "error"
@@ -1326,6 +1324,7 @@
       predictions.dataset.week = gw?.key || "";
     }
     mount($("#prediction-grid"), () => gw && [buildGrid(m, gw, true), buildReveal(m, gw)]);
+    syncPinball();
     if (!ready) {
       for (const id of ["predict-gw", "predict-status", "predict-result"]) mount($(`#${id}`), () => null);
       return;
@@ -1778,10 +1777,14 @@
 
   function buildReveal(m, gw) {
     if (!gw.fixtures.some(f => f.kickedOff)) return null;
-    const shown = state.revealed.has(gw.key);
+    const pinball = state.pinball.has(gw.key);
+    const shown = state.revealed.has(gw.key) && !pinball;
     const label = pick => scoreText(pick.home, pick.away);
     return h("div", { class: "reveal", "data-reveal": gw.key },
-      h("button", { type: "button", class: "btn small reveal-btn", "data-reveal-btn": gw.key }, icon("play"), shown ? "Replay" : "Reveal"),
+      h("div", { class: "seg", role: "group", "aria-label": `Reveal ${gw.label}` },
+        h("button", { type: "button", "data-reveal-btn": gw.key, "aria-pressed": String(shown) }, icon("play"), "Reveal"),
+        gw.fixtures.some(f => f.finished) && h("button", { type: "button", "data-pinball-btn": gw.key, "aria-pressed": String(pinball) }, icon("play"), "Pinball")),
+      pinball && R.buildPinball(m, gw),
       h("ol", { class: "reveal-list", hidden: !shown }, gw.fixtures.map(f => h("li", { class: "reveal-fx" },
         h("div", { class: "reveal-lanes" }, [["h", f.home], ["d", "Draw"], ["a", f.away]].map(([side, name]) =>
           h("div", { class: "reveal-lane" },
@@ -1811,14 +1814,26 @@
   }
 
   function onRevealClick(e) {
-    const button = e.target.closest("[data-reveal-btn]");
+    const button = e.target.closest("[data-reveal-btn], [data-pinball-btn], [data-launch]");
     if (!button) return;
-    const key = button.dataset.revealBtn;
+    const { revealBtn, pinballBtn, launch } = button.dataset;
+    const key = revealBtn || pinballBtn || launch;
     const host = e.currentTarget;
-    state.revealed.add(key);
+    if (revealBtn) { state.revealed.add(key); state.pinball.delete(key); }
+    else state.pinball.add(key);
     render();
-    const box = [...$$("[data-reveal]", host)].find(el => el.dataset.reveal === key);
-    playReveal(box && $(".reveal-list", box));
+    const box = $$("[data-reveal]", host).find(el => el.dataset.reveal === key);
+    if (!box) return;
+    if (revealBtn) { playReveal($(".reveal-list", box)); return; }
+    const cab = $(".cab", box);
+    if (pinballBtn) cab.scrollIntoView({ block: "start", behavior: still() ? "auto" : "smooth" });
+    R.playPinball(cab, state.model, state.model.gameweeks.find(g => g.key === key));
+  }
+  function syncPinball() {
+    for (const cab of $$(".cab")) {
+      const gw = state.model && state.model.gameweeks.find(g => g.key === cab.dataset.cab);
+      if (gw) R.readyPinball(cab, gw.label);
+    }
   }
   function buildGrid(m, gw, predictionsOnly = false) {
     const uncounted = p => ["void", "missed"].includes(gw.compliance[p].state);
@@ -1897,8 +1912,28 @@
       h("div", { class: "gw-body" }, buildGwBody(m, gw, index, isCurrent)));
   }
 
+  /** The teletext page on show. Weeks can't disappear, but a page number is still checked. */
+  const teletextPage = m => Math.min(state.page ?? R.latestPage(m), m.gameweeks.length);
+
+  function onTeletextKey(e) {
+    const button = e.target.closest("[data-tt]");
+    const m = state.model;
+    if (!button || !m) return;
+    const page = teletextPage(m), action = button.dataset.tt;
+    const to = action === "table" ? 0 : action === "latest" ? R.latestPage(m) : Math.max(1, Math.min(m.gameweeks.length, page + (action === "next" ? 1 : -1)));
+    state.page = action === "latest" ? null : to;
+    R.spinPage($("#gw-teletext"), to, () => keepFocus(renderGameweeks));
+  }
+
   function renderGameweeks() {
     const m = state.model;
+    const teletext = !!m && m.gameweeks.length > 0 && state.teletext;
+    $("#gw-view").hidden = !m || !m.gameweeks.length;
+    pressed("#gw-view", teletext ? "teletext" : "list");
+    for (const id of ["gw-tools", "gw-list", "gw-postponed"]) $(`#${id}`).hidden = teletext;
+    $("#gw-teletext").hidden = !teletext;
+    mount($("#gw-teletext"), () => teletext && R.buildTeletext(m, teletextPage(m)));
+    if (teletext) tick();
     if (!m) {
       mount($("#gw-tools"), () => null);
       mount($("#gw-list"), () => panelPlaceholder());
@@ -1930,6 +1965,7 @@
       const want = state.openGw.has(details.dataset.key);
       if (details.open !== want) details.open = want;
     }
+    syncPinball();
   }
   function onGwTools(e) {
     const button = e.target.closest("[data-gw]");
@@ -1954,28 +1990,65 @@
   }
 
   // ---------- 10. stats ----------
+  /** What the trump cards compare. The highest wins unless `low`. */
+  const TRUMPS = [
+    { key: "points", label: "Points", value: (m, row) => row.points },
+    { key: "exact", label: "Exact scores", value: (m, row) => row.exact },
+    { key: "results", label: "Right results", value: (m, row) => row.results },
+    { key: "week", label: "Best week", value: (m, row) => Math.max(0, ...m.gameweeks.map(g => g.points[row.player])) },
+    { key: "streak", label: "Best streak", value: (m, row) => m.stats.perPlayer[row.player].longestStreak },
+    { key: "missed", label: "Weeks missed", low: true, value: (m, row) => m.gameweeks.filter(g => g.compliance[row.player].state === "missed").length },
+  ];
+  function trumpWinners(m, trump) {
+    const values = m.table.map(row => trump.value(m, row));
+    const best = trump.low ? Math.min(...values) : Math.max(...values);
+    return { best, winners: m.table.filter((row, i) => values[i] === best).map(row => row.player) };
+  }
+  function onTrumpClick(e) {
+    const button = e.target.closest("[data-trump]");
+    if (!button) return;
+    state.trump = button.dataset.trump;
+    keepFocus(renderStats);
+  }
+
   function buildPlayerCard(m, row) {
     const s = m.stats.perPlayer[row.player];
     const dash = "—";
     const nice = text => String(text).replace("-", "–");
     const pair = (label, value, wide) => [h("dt", { class: wide ? "wide" : null }, label), h("dd", { class: wide ? "wide" : null }, value)];
-    return h("li", { class: "card pcard" },
-      h("div", { class: "pcard-head" },
-        token(row.player, "ok"),
-        h("div", {}, h("h4", {}, nameOf(row.player)), h("p", { class: "who-cell" }, plural(row.points, "pt"), row.nbk ? nbkBadge() : row.crown && crownMark()))),
-      h("dl", {},
+    const on = TRUMPS.find(t => t.key === state.trump);
+    const { winners } = trumpWinners(m, on);
+    const wins = winners.includes(row.player);
+    return h("li", { class: `card pcard${wins ? winners.length > 1 ? " draws" : " wins" : ""}` },
+      h("div", { class: "pcard-head" }, h("h4", {}, nameOf(row.player)), row.nbk ? nbkBadge() : row.crown && crownMark()),
+      h("div", { class: "pcard-pic", style: lookStyle(row.player), "aria-hidden": "true" }, R.car(row.player, row.nbk ? "sad" : "ok")),
+      h("p", { class: "pcard-car" }, `Drives a ${R.carName(row.player)}`),
+      h("div", { class: "trumps" }, TRUMPS.map(t => h("button", {
+        type: "button", id: `tr-${t.key}-${safeId(row.player)}`, "data-trump": t.key, "aria-pressed": String(t === on),
+      }, h("span", {}, t.label), h("b", {}, t.value(m, row))))),
+      h("details", { "data-more": row.player }, h("summary", {}, "More", icon("down", "chev")), h("dl", {},
         pair("Correct result", s.finishedPicks ? `${s.accuracyPct}% (${s.correctResults} of ${s.finishedPicks})` : dash),
-        pair("Exact scores", s.exact),
         pair("Avg goals predicted", s.avgGoalsPredicted != null ? `${s.avgGoalsPredicted}${m.stats.actualAvgGoals != null ? ` (actual ${m.stats.actualAvgGoals})` : ""}` : dash),
         pair("Draws predicted", s.picks ? `${s.drawPct}%` : dash),
         pair("Most picked score", s.favouriteScore ? `${nice(s.favouriteScore.score)} ×${s.favouriteScore.times}` : dash),
         pair("Against the majority", s.picks ? `${s.contrarianPct}%` : dash),
-        pair("Scoring streak", `${s.currentStreak} (best ${s.longestStreak})`),
+        pair("Scoring streak now", s.currentStreak),
         pair("Times submitted last", s.submittedLast),
         pair("Avg time before deadline", s.avgHoursEarly != null ? `${s.avgHoursEarly}h` : dash),
         s.bestClub && pair("Best club", `${s.bestClub.name} (${s.bestClub.ppg} pts/game)`),
         s.worstClub && pair("Worst club", `${s.worstClub.name} (${s.worstClub.ppg} pts/game)`),
-        s.biggestMiss && pair("Biggest miss", `${nice(s.biggestMiss.pick)} for ${s.biggestMiss.home} v ${s.biggestMiss.away} (finished ${nice(s.biggestMiss.actual)})`, true)));
+        s.biggestMiss && pair("Biggest miss", `${nice(s.biggestMiss.pick)} for ${s.biggestMiss.home} v ${s.biggestMiss.away} (finished ${nice(s.biggestMiss.actual)})`, true))));
+  }
+
+  function buildTrumps(m) {
+    const on = TRUMPS.find(t => t.key === state.trump);
+    const { best, winners } = trumpWinners(m, on);
+    return [
+      h("p", { class: "trump-result", "aria-live": "polite" }, h("strong", {}, `${on.label}: `),
+        winners.length === m.players.length ? `all level on ${best}` : winners.length > 1 ? `${listNames(winners)} draw with ${best}` : `${nameOf(winners[0])} wins with ${best}`),
+      h("p", { class: "help" }, "Tap a stat to see who wins it."),
+      h("ul", { class: "pcards" }, m.table.map(row => buildPlayerCard(m, row))),
+    ];
   }
 
   function buildStats(m) {
@@ -2003,7 +2076,7 @@
             return h("td", {}, h("b", {}, `${t.winPct}%`), h("span", { class: "of" }, `${t.win} of ${t.picks}`),
               h("span", { class: "meter", "aria-hidden": "true" }, h("i", { style: `width:${t.winPct}%` })));
           }))))))),
-      block("st-players", "Players", h("ul", { class: "pcards" }, m.table.map(row => buildPlayerCard(m, row)))),
+      block("st-players", "Trump cards", buildTrumps(m)),
       pairs.length > 0 && block("st-pairs", "Agreement",
         h("div", { class: "card table-card" }, h("table", { class: "plain-table" },
           h("caption", {}, "How often two players picked the same result or score."),
@@ -2016,6 +2089,7 @@
   function renderStats() {
     const m = state.model;
     mount($("#stats-body"), () => m ? buildStats(m) : panelPlaceholder());
+    for (const el of $$("[data-more]", $("#stats-body"))) if (state.more.has(el.dataset.more)) el.open = true;
   }
 
   // ---------- 11. rules example, tabs, toasts, confetti ----------
@@ -2145,13 +2219,16 @@
       if (!state.alternate && state.wacky) startRace();
       return;
     }
-    if (e.target.closest("#visual-toggle")) {
+    const view = e.target.closest("[data-view]");
+    if (view) {
+      if (state.wacky === (view.dataset.view === "wacky")) return;
       state.wacky = !state.wacky;
       stopMoment(true);
       renderTable();
       if (state.wacky) startRace();
       return;
     }
+    if (e.target.closest("[data-banana]")) { R.dropBananas($("#wacky-track")); return; }
     if (e.target.closest("#nbk-action")) {
       if (state.wacky) startRace();
       else if (moment.playing) stopMoment(true);
@@ -2197,6 +2274,22 @@
     });
 
     $("#gw-tools").addEventListener("click", onGwTools);
+    $("#gw-view").addEventListener("click", e => {
+      const view = e.target.closest("[data-view]");
+      if (!view) return;
+      state.teletext = view.dataset.view === "teletext";
+      renderGameweeks();
+    });
+    $("#gw-teletext").addEventListener("click", onTeletextKey);
+    $("#stats-body").addEventListener("click", onTrumpClick);
+    $("#stats-body").addEventListener("toggle", e => {
+      const player = e.target.dataset && e.target.dataset.more;
+      if (player) state.more[e.target.open ? "add" : "delete"](player);
+    }, true);
+    // the race only moves while it's on screen, to save battery
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(entries => $("#wacky-track").classList.toggle("asleep", !entries[entries.length - 1].isIntersecting)).observe($("#wacky-track"));
+    }
     $("#gw-list").addEventListener("toggle", e => {
       const details = e.target;
       if (!state.openGw || !details.dataset || !details.dataset.key) return;
@@ -2230,9 +2323,9 @@
   function boot() {
     bind();
     showTab(tabFromHash());
-    if (!L) {
+    if (!L || !R) {
       state.status = "error";
-      state.loadError = { title: "The page didn't load fully", text: "Check your connection and reload.", detail: "logic.js is missing." };
+      state.loadError = { title: "The page didn't load fully", text: "Check your connection and reload.", detail: `${L ? "retro.js" : "logic.js"} is missing.` };
       render();
       return;
     }

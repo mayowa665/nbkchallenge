@@ -50,11 +50,13 @@ data/manual_fixtures.json (cups) + football-data.org (PL)
 Supabase: gameweeks, fixtures (live scores), picks, submissions, players (PIN hashes)
         │  get_board / submit_picks / set_pin / my_picks RPCs
         ▼
-GitHub Pages (index.html + app.js + logic.js): the table, rules, Predict, Gameweeks, Stats
+GitHub Pages (index.html + app.js + logic.js + retro.js): the table, rules, Predict, Gameweeks, Stats
 ```
 - `scripts/gameweeks.py` turns the season's fixtures into gameweeks, deadlines and per-game locks.
 - `logic.js` is the rules engine (scoring, table, NBK, the last-submitter rule, stats). The page
   runs it on live data, so the table updates as soon as a result syncs.
+- `retro.js` draws the 90s views: the wacky race (Table), teletext (Gameweeks), pinball (Reveal) and
+  the vehicles on the trump cards (Stats). Each player's vehicle is set in `PLAYER_LOOK` in `app.js`.
 - The database enforces the deadline: anything saved after it becomes a fun pick. It also turns a
   restricted player's deadline-day picks into fun picks (except on a quick turnaround).
 - While a gameweek is in play, the Table tab shows each game's live score against everyone's picks.

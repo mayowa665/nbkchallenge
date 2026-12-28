@@ -1,5 +1,11 @@
 /* NBK Challenge. iPhone (iOS Safari 16+) first, desktop second. */
 
+/* teletext and pinball lettering. Same host as the Supabase library, so no extra service. */
+@font-face {
+  font-family: VT323; font-display: swap;
+  src: url("https://cdn.jsdelivr.net/npm/@fontsource/vt323@5.2.7/files/vt323-latin-400-normal.woff2") format("woff2");
+}
+
 /* ---------- tokens ---------- */
 :root {
   color-scheme: light;
@@ -319,13 +325,51 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .classic { container-type: inline-size; }
 .table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
 #live-slot { margin-inline-end: auto; }
-.race { display: grid; gap: .55rem; padding: .65rem; margin: 0; list-style: none; background: var(--card); border: 2px solid var(--edge); border-radius: var(--r-md); }
-.race-lane p { display: flex; justify-content: space-between; gap: .5rem; font-weight: 800; }
-.race-road { height: 42px; padding-inline: .3rem 3.4rem; border-radius: 5px; background: repeating-linear-gradient(90deg, #fff 0 9px, transparent 9px 20px) center / 100% 2px no-repeat, #37334A; position: relative; }
-.race-road::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 12px; background: conic-gradient(#222 25%, #fff 0 50%, #222 0 75%, #fff 0) 0 0 / 12px 12px; }
-.race-course { position: relative; top: 7px; }
-.race-car { position: absolute; left: var(--progress); width: 42px; }
-.race-car svg { display: block; width: 100%; }
+
+/* view buttons: a row of two, the current one filled in */
+.seg { display: inline-flex; justify-self: start; border: 2px solid var(--edge); border-radius: 12px; overflow: hidden; background: var(--card); box-shadow: 2px 2px 0 var(--shadow); }
+.seg button { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; padding: .3rem .85rem; border: 0; background: transparent; font-weight: 700; font-size: .92rem; }
+.seg button + button { border-left: 2px solid var(--edge); }
+.seg [aria-pressed="true"] { background: var(--tab-on-bg); color: var(--tab-on-fg); }
+.seg button:focus-visible { outline-offset: -5px; border-radius: 10px; }
+
+/* --- wacky race (retro.js). Everything that loops is a transform, so iPhones run it on the GPU. --- */
+.race {
+  --tok-edge: #14221B; --sky: linear-gradient(#2BB8C4, #A5E3D0 70%, #FFE8A8);
+  position: relative; height: 372px; overflow: hidden; isolation: isolate; border: 2px solid var(--edge); border-radius: 14px;
+  background: var(--sky); -webkit-user-select: none; user-select: none;
+}
+.race-bg i { position: absolute; display: block; }
+.race-sun { right: 9%; top: 18px; width: 58px; height: 58px; border-radius: 50%; background: #FFE14D; box-shadow: 0 0 0 9px rgba(255, 225, 77, .35); }
+.race-layer { left: 0; width: calc(100% + 1200px); background-repeat: repeat-x; will-change: transform; animation: race-roll linear infinite; }
+.race-layer.far { bottom: 234px; height: 110px; background-image: var(--race-far); animation-duration: 60s; }
+.race-layer.near { bottom: 232px; height: 84px; background-image: var(--race-near); animation-duration: 22s; }
+.race-road { left: 0; right: 0; bottom: 0; height: 236px; background: #5B4A63; border-top: 8px solid #E9743B; }
+.race-layer.dash {
+  bottom: 0; height: 226px; animation-duration: 3.4s;
+  background: linear-gradient(90deg, #F7EEDB 100px, transparent 0) 0 66px / 200px 6px repeat-x, linear-gradient(90deg, #F7EEDB 100px, transparent 0) 0 122px / 200px 7px repeat-x, linear-gradient(90deg, #F7EEDB 100px, transparent 0) 0 178px / 200px 8px repeat-x;
+}
+@keyframes race-roll { to { transform: translate3d(-1200px, 0, 0); } }
+.race-cars { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.race-car { position: absolute; width: 104px; bottom: calc(6px + (var(--n) - 1 - var(--i)) * 156px / max(1, var(--n) - 1)); z-index: calc(var(--i) + 1); }
+.race .car { animation: race-bob .32s ease-in-out infinite alternate; }
+.car { display: block; width: 100%; overflow: visible; }
+.race-tag {
+  position: absolute; left: calc(100% + 2px); top: 46%; padding: 0 .4rem; white-space: nowrap;
+  background: #fff; color: #14221B; border: 2px solid #14221B; border-radius: 7px; font-weight: 800; font-size: .8rem; line-height: 1.5;
+}
+.race-tag b { color: #B42318; }
+.race .wheel { transform-box: fill-box; transform-origin: center; animation: race-wheel .5s linear infinite; }
+.race .flame { transform-box: fill-box; transform-origin: right center; animation: race-flame .16s infinite alternate; }
+.race .toast-pop { animation: race-toast 2.8s infinite; }
+.race-skin { position: absolute; width: 32px; z-index: 9; }
+.race-skin svg { display: block; width: 100%; }
+.race-banana { position: absolute; left: 10px; top: 10px; z-index: 12; }
+@keyframes race-bob { to { transform: translateY(-2.5px) rotate(.8deg); } }
+@keyframes race-wheel { to { transform: rotate(1turn); } }
+@keyframes race-flame { to { transform: scaleX(1.5); } }
+@keyframes race-toast { 0%, 70%, 100% { transform: none; } 82% { transform: translateY(-14px); } }
+.asleep * { animation-play-state: paused !important; }
 
 /* --- the scene: plinths by points, trap door and pit for NBK. Moves are transforms only. --- */
 .scene {
@@ -636,7 +680,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .gw[open] > summary { border-bottom: 2px dashed var(--hair); }
 .gw.is-current { border-width: 3px; }
 .gw-body { display: grid; gap: .8rem; padding: .85rem .9rem 1rem; grid-template-columns: minmax(0, 1fr); }
-.gw-body .btn { justify-self: start; }
+.gw-body > .btn { justify-self: start; }
 .gw-meta { display: grid; gap: .25rem; font-size: .95rem; }
 .gw-meta p { display: flex; flex-wrap: wrap; gap: .15rem .4rem; align-items: center; }
 .fixture-list { display: grid; gap: .4rem; }
@@ -670,7 +714,6 @@ td.gx-score.live b { color: var(--bad-fg); }
 .prediction-scores { display: grid; justify-items: center; gap: .35rem; }
 .gx-split { display: block; margin-top: .2rem; font-size: .72rem; font-weight: 700; color: var(--ink); }
 .reveal { display: grid; gap: .8rem; margin-top: .9rem; }
-.reveal > .btn { justify-self: start; }
 .reveal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
 .reveal-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
 .reveal-lane { display: grid; align-content: start; justify-items: center; gap: .35rem; min-height: 4.6rem; padding: .35rem .2rem; border: 1.5px dashed var(--hair); border-radius: 10px; }
@@ -695,6 +738,42 @@ td.gx-score.live b { color: var(--bad-fg); }
 .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .8rem; color: var(--ink-2); font-weight: 600; }
 .legend span { display: inline-flex; align-items: center; gap: .3rem; }
 .postponed { padding: 1rem; display: grid; gap: .6rem; }
+
+/* --- teletext: 40 columns, sized from the screen's own width so it always fits --- */
+.tv { width: 100%; max-width: 560px; margin-inline: auto; padding: 12px; border: 2px solid var(--sink); border-radius: 22px; background: #2C2A2E; box-shadow: 4px 4px 0 var(--shadow); }
+.tv-screen { padding: 12px 8px; border-radius: 12px; background: #000; }
+.tv-screen { container-type: inline-size; }
+.tt { min-height: 19em; font: 400 calc(100cqw / 16.1) / 1 VT323, ui-monospace, Menlo, monospace; color: #fff; overflow: hidden; font-variant-ligatures: none; }
+.tt-line { white-space: pre; min-height: 1em; }
+.tt-line.title { height: 1.9em; background: #0000E6; }
+.panel .tt h3 { font: inherit; color: #FF0; transform: scaleY(1.9); transform-origin: top; }
+.tt .y { color: #FF0; } .tt .g { color: #0F0; } .tt .c { color: #0FF; } .tt .r { color: #FF5A5A; } .tt .m { color: #F6F; } .tt .dim { color: #A8A8A8; }
+.tt .flash { animation: tt-flash 1.1s steps(1) infinite; }
+@keyframes tt-flash { 60% { opacity: .15; } }
+.tt-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.tt-key { min-height: 44px; padding: 0; border: 2px solid #000; border-radius: 9px; color: #14221B; font-weight: 800; font-size: .92rem; box-shadow: 0 3px 0 #000; }
+.tt-key:active { transform: translateY(2px); box-shadow: 0 1px 0 #000; }
+.tt-key.back { background: #FF6B6B; } .tt-key.next { background: #35E04F; } .tt-key.latest { background: #FFE600; } .tt-key.table { background: #27E3EE; }
+.tt-key:disabled { opacity: .4; cursor: not-allowed; }
+
+/* --- pinball: the whole cabinet fits between the tabs and Safari's bottom bar, so nothing scrolls mid-game --- */
+.cab {
+  --tok-edge: #14221B;
+  width: min(100%, 400px, (100vh - 260px) * .61); min-width: 230px; scroll-margin-top: calc(74px + var(--safe-t)); margin-inline: auto; padding: 10px; display: grid; gap: 8px;
+  border: 3px solid var(--sink); border-radius: 18px; background: #7A1424; -webkit-user-select: none; user-select: none;
+}
+@supports (height: 1svh) { .cab { width: min(100%, 400px, (100svh - 150px) * .61); } }
+.dmd { display: block; width: 100%; height: auto; border: 3px solid var(--sink); border-radius: 7px; background: #160A04; }
+.playfield { display: block; width: 100%; height: auto; border-radius: 10px; }
+.playfield text { font-family: var(--font); font-weight: 800; fill: #fff; stroke: #14221B; stroke-width: 4px; paint-order: stroke; }
+.cab .btn { width: 100%; background: var(--gold); color: var(--sink); border-color: var(--sink); box-shadow: 0 3px 0 var(--sink); }
+.flip { transition: transform .09s; }
+.flip.l { transform-origin: 112px 432px; } .flip.r { transform-origin: 244px 432px; }
+.flip.l.up { transform: rotate(-38deg); } .flip.r.up { transform: rotate(38deg); }
+.bump { transform-box: fill-box; transform-origin: center; }
+.bump.hit { animation: bump-hit .35s; }
+.bump.tilt { opacity: .55; }
+@keyframes bump-hit { 35% { transform: scale(1.2); } }
 
 /* ---------- stats + alternate table ---------- */
 #stats-body { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); }
@@ -721,11 +800,30 @@ td.gx-score.live b { color: var(--bad-fg); }
 .matrix td .of { display: block; font-size: .74rem; color: var(--ink-2); font-weight: 600; }
 .meter { display: block; height: 6px; margin: .2rem auto 0; width: min(100%, 3.4rem); border: 1.5px solid var(--edge); border-radius: 999px; overflow: hidden; background: var(--card-2); }
 .meter i { display: block; height: 100%; background: var(--bar); }
-.pcards { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
-.pcard { padding: .8rem .9rem; display: grid; gap: .5rem; align-content: start; box-shadow: 3px 3px 0 var(--shadow); }
-.pcard-head { display: flex; align-items: center; gap: .6rem; }
+.pcards { display: grid; grid-auto-flow: dense; gap: .7rem; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.pcard { --tok-edge: #14221B; padding: .55rem; display: grid; gap: .4rem; grid-template-columns: minmax(0, 1fr); align-content: start; box-shadow: 3px 3px 0 var(--shadow); transition: transform .25s var(--ease); }
+.pcard.wins { transform: translateY(-4px) rotate(-1deg); }
+.pcard:has(details[open]) { grid-column: 1 / -1; transform: none; }
+.pcard-head { display: flex; align-items: center; justify-content: space-between; gap: .3rem; min-height: 1.6rem; padding-inline: .15rem; }
 .pcard-head h4 { font-weight: 800; font-size: 1.1rem; line-height: 1.2; }
-.pcard-head p { font-size: .86rem; color: var(--ink-2); font-weight: 600; }
+.pcard-pic {
+  display: grid; place-items: center; padding: .3rem .5rem; border: 2px solid var(--sink); border-radius: 10px; overflow: hidden;
+  background: repeating-conic-gradient(rgba(255, 255, 255, .5) 0 15deg, transparent 15deg 30deg), linear-gradient(rgba(255, 255, 255, .68), rgba(255, 255, 255, .68)), var(--tok);
+}
+.pcard-pic .car { max-width: 150px; }
+.pcard-car { font-size: .8rem; font-weight: 600; color: var(--ink-2); padding-inline: .15rem; }
+.trumps { display: grid; }
+.trumps button { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-height: 44px; padding: .2rem .4rem; border: 0; border-top: 1.5px solid var(--hair); background: transparent; font-size: .86rem; font-weight: 600; line-height: 1.15; text-align: left; }
+.trumps button b { font-weight: 800; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.trumps button:focus-visible { outline-offset: -3px; }
+.trumps [aria-pressed="true"] { background: var(--card-2); border-radius: 8px; border-color: transparent; }
+.wins .trumps [aria-pressed="true"] { background: #0A6B42; color: #fff; }
+.draws .trumps [aria-pressed="true"] { background: var(--gold); color: var(--sink); }
+.trump-result { padding: .5rem .75rem; border: 2px solid var(--edge); border-radius: 12px; background: var(--card); }
+.pcard summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-inline: .4rem; border-top: 1.5px solid var(--hair); font-weight: 700; font-size: .86rem; cursor: pointer; list-style: none; }
+.pcard summary::-webkit-details-marker { display: none; }
+.pcard details[open] .chev { transform: rotate(180deg); }
+.pcard details dl { padding: .3rem .4rem .4rem; }
 .pcard dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; font-size: .93rem; }
 .pcard dt { color: var(--ink-2); }
 .pcard dd { font-weight: 700; text-align: right; }
@@ -792,7 +890,18 @@ td.gx-score.live b { color: var(--bad-fg); }
   .rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+@media (max-width: 479px) {
+  /* one row on a phone: the replay button keeps its icon and its spoken label */
+  .table-actions { gap: .35rem; }
+  #table-actions .live-pill { margin-block: .1rem; }
+  #live-slot:not(:empty) { flex-basis: 100%; }
+  .replay-word { display: none; }
+  #nbk-action { width: 44px; }
+}
+
 @media (min-width: 720px) {
+  .pcards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pcard:has(details[open]) { grid-column: span 2; }
   .table-grid { grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 1.1rem; align-items: start; }
 }
 
@@ -810,7 +919,7 @@ td.gx-score.live b { color: var(--bad-fg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #nbk-action { display: none; }
+  #nbk-action, .race-banana { display: none; }
   *, *::before, *::after {
     animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: .001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
