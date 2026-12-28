@@ -386,6 +386,8 @@ body[data-tab="predict"] .strip-nudge { display: none; }
 .race-banana.aim button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
 .race-banana.aim .tok { width: 32px; height: 32px; }
 .race-banana.aim button:active .tok { transform: scale(.9); }
+button.race-banana.aim { gap: .5rem; min-height: 48px; padding-right: .5rem; }
+button.race-banana.aim:active { transform: translate(2px, 2px); box-shadow: none; }
 @keyframes race-bob { to { transform: translateY(-2.5px) rotate(.8deg); } }
 @keyframes race-wheel { to { transform: rotate(1turn); } }
 @keyframes race-flame { to { transform: scaleX(1.5); } }

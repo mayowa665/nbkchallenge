@@ -240,10 +240,11 @@
             car(player, row.nbk ? "sad" : "ok"),
             h("span", { class: "race-tag" }, `${nameOf(player)} ${row.points}`, h("span", { class: "sr-only" }, row.points === 1 ? " point" : " points"), row.nbk && h("b", {}, " NBK")));
         })),
-        bananas && !still() && (bananas.backfires
-          ? h("div", { class: "race-banana aim", role: "group", "aria-label": "Drop a banana on" }, h("span", { "aria-hidden": "true" }, "Drop a banana on"),
-            bananas.targets.map(p => h("button", { type: "button", "data-banana": p, "aria-label": nameOf(p) }, token(p, "ok"))))
-          : h("button", { type: "button", class: "btn small race-banana", "data-banana": "" }, "Drop a banana")));
+        bananas && !still() && (!bananas.backfires ? h("button", { type: "button", class: "btn small race-banana", "data-banana": "" }, "Drop a banana")
+          : bananas.targets.length === 1   // nobody to choose between, so the whole box is the button
+          ? h("button", { type: "button", class: "race-banana aim", "data-banana": bananas.targets[0], "aria-label": `Drop a banana on ${nameOf(bananas.targets[0])}` }, "Drop a banana on", token(bananas.targets[0], "ok"))
+          : h("div", { class: "race-banana aim", role: "group", "aria-label": "Drop a banana on" }, h("span", { "aria-hidden": "true" }, "Drop a banana on"),
+            bananas.targets.map(p => h("button", { type: "button", "data-banana": p, "aria-label": nameOf(p) }, token(p, "ok"))))));
     }
 
     /** Everyone drives in from the left. Resolves once they've all arrived; rejects if it's restarted. */
