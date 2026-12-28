@@ -341,6 +341,7 @@
     lastResult: null,
     openGw: null,
     wacky: false,
+    alternate: false,
   };
   const now = () => Date.now() + state.skew;
 
@@ -895,7 +896,7 @@
   function syncReplay() {
     const button = $("#nbk-action");
     const m = state.model;
-    button.hidden = !m || (state.wacky
+    button.hidden = !m || !!state.alternate || (state.wacky
       ? typeof Element.prototype.animate !== "function"
       : !m.nbkChange || !m.nbkChange.current.length);
     mount(button, () => [icon(moment.playing ? "skip" : "play"), moment.playing ? "Skip" : "Replay"]);
@@ -920,10 +921,14 @@
   function renderAlternate() {
     const m = state.model;
     const on = !!m && hasAlternate(m);
-    if ($("#tab-alternate").hidden === on) {
-      $("#tab-alternate").hidden = !on;
-      syncTabEdges();
-    }
+    if (!on) state.alternate = false;
+    const show = on && state.alternate;
+    const btn = $("#alt-toggle");
+    btn.hidden = !on;
+    btn.textContent = show ? "Show table" : "Show alternate";
+    btn.setAttribute("aria-pressed", String(show));
+    $("#alternate-body").hidden = !show;
+    $("#table-grid").hidden = show;
     mount($("#alternate-body"), () => {
       if (!on) return null;
       const bottom = m.funTable.filter(r => r.nbk).length;
@@ -937,8 +942,6 @@
           h("td", {}, r.points),
           h("td", {}, r.delta > 0 ? `+${r.delta}` : String(r.delta)))))));
     });
-    if (!on && state.tab === "alternate") showTab("table");
-    else if (on && tabFromHash() === "alternate" && state.tab !== "alternate") showTab("alternate");
   }
 
   function renderRace(m) {
@@ -982,7 +985,7 @@
     $("#league-foot").hidden = state.wacky;
     $("#wacky-track").hidden = !m || !state.wacky;
     $("#table-actions").hidden = !m;
-    $("#visual-toggle").hidden = !m;
+    $("#visual-toggle").hidden = !m || !!state.alternate;
     $("#visual-toggle").textContent = state.wacky ? "Podium" : "Wacky";
     if (m && state.wacky) renderRace(m);
     if (!m) {
@@ -2056,7 +2059,7 @@
     if ($("#rules-example").textContent !== text) $("#rules-example").textContent = text;
   }
 
-  const TABS = ["table", "predict", "gameweeks", "stats", "rules", "alternate"];
+  const TABS = ["table", "predict", "gameweeks", "stats", "rules"];
   const tabFromHash = () => location.hash.replace(/^#/, "").toLowerCase();
   const tabAvailable = name => TABS.includes(name) && !$(`#tab-${name}`).hidden;
   function showTab(name, focus) {
@@ -2157,6 +2160,14 @@
   }
 
   function onTableClick(e) {
+    if (e.target.closest("#alt-toggle")) {
+      state.alternate = !state.alternate;
+      stopMoment(true);
+      renderTable();
+      renderAlternate();
+      if (!state.alternate && state.wacky) startRace();
+      return;
+    }
     if (e.target.closest("#visual-toggle")) {
       state.wacky = !state.wacky;
       stopMoment(true);

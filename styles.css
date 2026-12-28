@@ -456,7 +456,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .lt, .lt thead, .lt tbody { display: block; width: 100%; }
 .lt tr {
   display: grid; grid-template-columns: 2rem minmax(0, 1fr) 2.2rem 2.8rem 3.35rem;
-  grid-template-areas: "rank name pts ex res" "rank form form form form";
+  grid-template-areas: "rank name pts ex res" "rank form pts ex res";
   align-items: center; column-gap: .3rem; padding: .4rem .5rem; border: 2px solid transparent;
 }
 .lt th, .lt td { padding: 0; text-align: center; font-weight: inherit; }

@@ -44,7 +44,6 @@
         <button type="button" role="tab" id="tab-gameweeks" data-tab="gameweeks" aria-controls="panel-gameweeks" aria-selected="false" tabindex="-1">Gameweeks</button>
         <button type="button" role="tab" id="tab-stats" data-tab="stats" aria-controls="panel-stats" aria-selected="false" tabindex="-1">Stats</button>
         <button type="button" role="tab" id="tab-rules" data-tab="rules" aria-controls="panel-rules" aria-selected="false" tabindex="-1">Rules</button>
-        <button type="button" role="tab" id="tab-alternate" data-tab="alternate" aria-controls="panel-alternate" aria-selected="false" tabindex="-1" hidden>Alternate table</button>
       </div>
       </div>
     </div>
@@ -54,8 +53,10 @@
         <div id="live-slot"></div>
         <button type="button" class="btn small quiet" id="visual-toggle" aria-controls="wacky-track scene-wrap" hidden>Wacky</button>
         <button type="button" class="btn small quiet" id="nbk-action" aria-label="Replay animation" hidden>Replay</button>
+        <button type="button" class="btn small quiet" id="alt-toggle" aria-controls="alternate-body" aria-pressed="false" hidden>Show alternate</button>
       </div>
-      <div class="table-grid">
+      <div id="alternate-body" hidden></div>
+      <div class="table-grid" id="table-grid">
         <div class="table-visual">
           <div id="scene-wrap" hidden>
             <div id="scene" class="scene" aria-hidden="true"></div>
@@ -179,9 +180,6 @@
       </div>
     </section>
 
-    <section id="panel-alternate" class="panel" role="tabpanel" aria-labelledby="tab-alternate" tabindex="0" hidden>
-      <div id="alternate-body"></div>
-    </section>
   </main>
 
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
