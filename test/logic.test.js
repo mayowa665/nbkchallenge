@@ -143,6 +143,30 @@ test("missing the deadline means the week doesn't count; fun picks only feed the
   assert.equal(m.funTable.find(r => r.player === "Con").crown, true);
 });
 
+test("deadline under 48h after the previous gameweek's last kick-off lifts the deadline-day ban only", () => {
+  // A's last kick-off 20 Mar 15:00 UTC; B's deadline 21 Mar 17:00 UTC is 26h later.
+  const quick = deadlineB => {
+    const b = board({
+      subsA: allSubmitA, deadlineB,
+      subsB: [["Mayowa", "2027-03-20T10:00:00Z"], ["Harris (NBK)", "2027-03-20T11:00:00Z"], ["Sam", "2027-03-21T09:00:00Z"], ["Con", "2027-03-21T10:00:00Z"]],
+      picks: [pick("Sam", 2, 1, 1)],
+    });
+    b.gameweeks[1].first_kickoff_utc = b.fixtures[1].kickoff_utc = "2027-03-22T19:00:00Z";
+    return b;
+  };
+  const m = L.buildModel(quick("2027-03-21T17:00:00Z"), Date.parse("2027-04-10T12:00:00Z"));
+  assert.equal(gw(m, "A").quickTurnaround, false);
+  assert.equal(gw(m, "B").quickTurnaround, true);
+  assert.equal(gw(m, "B").compliance.Sam.counted, true);
+
+  const open = L.buildModel(quick("2027-03-21T17:00:00Z"), Date.parse("2027-03-20T20:00:00Z"));
+  assert.equal(L.submissionAdvice(open, "B", "Sam", "2027-03-21T09:00:00Z").blocked, false);
+
+  // Exactly 48h is not a quick turnaround.
+  const slow = L.buildModel(quick("2027-03-22T15:00:00Z"), Date.parse("2027-04-10T12:00:00Z"));
+  assert.equal(gw(slow, "B").quickTurnaround, false);
+});
+
 test("submission advice blocks a restricted player on deadline day and warns them otherwise", () => {
   const b = board({ subsA: allSubmitA, deadlineB: "2027-04-02T16:00:00Z" });
   b.fixtures[1].status = "TIMED";

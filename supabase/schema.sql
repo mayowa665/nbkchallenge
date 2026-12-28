@@ -11,7 +11,8 @@
 --   * Confirmed picks after a fixture's lock (17:00 UK the day before the
 --     gameweek's first match) are stored as "fun" picks (reason 'late').
 --   * A player who submitted last in the previous gameweek can't submit on
---     deadline day: those picks are stored as "fun" (reason 'restricted_deadline_day').
+--     deadline day: those picks are stored as "fun" (reason 'restricted_deadline_day'),
+--     unless the deadline is under 48h after the previous gameweek's last kick-off.
 --   * Confirmed and fun picks are public immediately. Draft scores are private.
 -- "Mustn't be last" is judged after the deadline by the page (logic.js).
 -- ============================================================================
@@ -186,6 +187,31 @@ begin
 end;
 $$;
 
+-- Quick turnaround: the deadline is under 48h after the previous gameweek's last
+-- kick-off, so the deadline-day ban is lifted. Mirrors quickTurnaround in logic.js.
+create or replace function public.nbk_quick_turnaround(p_gameweek_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select cur.deadline_utc - (select max(f.kickoff_utc) from public.fixtures f where f.gameweek_key = prev.key) < interval '48 hours'
+    from public.gameweeks cur
+    join lateral (
+      select g.key
+      from public.gameweeks g
+      where g.season = cur.season
+        and (g.first_kickoff_utc, g.key) < (cur.first_kickoff_utc, cur.key)
+        and exists (select 1 from public.fixtures f where f.gameweek_key = g.key)
+      order by g.first_kickoff_utc desc, g.key desc
+      limit 1
+    ) prev on true
+    where cur.key = p_gameweek_key
+  ), false);
+$$;
+
 create or replace function public.nbk_check_pin(p_player text, p_pin text)
 returns void
 language plpgsql
@@ -341,7 +367,8 @@ begin
     if v_now >= v_lock then
       v_reason := 'late';
     elsif p_player = any(public.nbk_restricted_players(v_gw_key))
-          and (v_now at time zone 'Europe/London')::date = (v_lock at time zone 'Europe/London')::date then
+          and (v_now at time zone 'Europe/London')::date = (v_lock at time zone 'Europe/London')::date
+          and not public.nbk_quick_turnaround(v_gw_key) then
       v_reason := 'restricted_deadline_day';
     end if;
 

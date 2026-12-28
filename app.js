@@ -367,11 +367,21 @@
     return raw;
   }
 
+  /** A request iOS froze mid-flight can stay pending forever; give up on it so the next refresh runs. */
+  const FETCH_TIMEOUT_MS = 15000;
+  function withTimeout(promise) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new AppError("network", "Timed out")), FETCH_TIMEOUT_MS); }),
+    ]).finally(() => clearTimeout(timer));
+  }
+
   function refresh() {
     if (state.fetching) return state.fetching;
     state.fetching = (async () => {
       try {
-        const board = await api.getBoard();
+        const board = await withTimeout(api.getBoard());
         if (!board || !Array.isArray(board.players) || !Array.isArray(board.fixtures) || !Array.isArray(board.gameweeks)) {
           throw new AppError("shape", "The data came back in an unexpected shape.");
         }
@@ -995,7 +1005,13 @@
     }
     mount($("#league-foot"), () => buildLeagueFoot(m));
     syncReplay();
-    mount($("#week-card"), () => buildWeekCard(m));
+    mount($("#week-card"), () => m.liveGameweek ? buildLiveCard(m, m.liveGameweek) : buildWeekCard(m));
+  }
+
+  function buildLiveCard(m, gw) {
+    return h("section", { class: "card week-card live-card", "aria-labelledby": "live-title" },
+      h("h3", { id: "live-title" }, gw.label, statusBadge(gw)),
+      buildGrid(m, gw));
   }
 
   // ---------- 7. deadline + restrictions: slim strip (always visible) and week card (Table tab) ----------
@@ -1062,7 +1078,9 @@
         h("p", {}, `Picks lock at ${fmtTime(gw.deadlineUtc)} today.`))),
       prev && h("dl", { class: "facts" },
         h("dt", {}, `Last to submit in ${prev.label}`), h("dd", {}, lastText),
-        r.players.length > 0 && h("dd", {}, `${listNames(r.players)} can't submit on deadline day (${fmtDay(gw.deadlineUtc)}) or go last.`)),
+        r.players.length > 0 && h("dd", {}, gw.quickTurnaround
+          ? `${listNames(r.players)} can't go last.`
+          : `${listNames(r.players)} can't submit on deadline day (${fmtDay(gw.deadlineUtc)}) or go last.`)),
       h("ul", { class: "status-list", "aria-label": `${gw.label} submissions` }, m.players.map(p => {
         const sub = gw.submissions[p];
         const s = STATUS[sub.status];
@@ -1715,14 +1733,17 @@
   }
 
   function fixtureHead(f, split) {
-    const scored = f.homeScore != null && f.awayScore != null;
     const when = f.finished ? `${fmtDay(f.kickoffUtc)} · FT` : f.live ? `Live · KO ${fmtTime(f.kickoffUtc)}` : fmtDateTime(f.kickoffUtc);
     return h("th", { scope: "row" },
-      h("span", { class: "gx" },
-        h("span", {}, f.home), h("b", {}, scored ? f.homeScore : ""),
-        h("span", {}, f.away), h("b", {}, scored ? f.awayScore : "")),
+      h("span", { class: "gx" }, h("span", {}, f.home), h("span", {}, f.away)),
       h("span", { class: "gx-when" + (f.live ? " live" : "") }, when),
       split && h("span", { class: "gx-split" }, split));
+  }
+
+  function scoreCell(f) {
+    const scored = f.homeScore != null && f.awayScore != null;
+    return h("td", { class: "gx-score" + (f.live ? " live" : "") },
+      scored ? [h("b", {}, f.homeScore), h("b", {}, f.awayScore)] : h("span", { "aria-label": "Not played" }, "–"));
   }
 
   function pickCell(f, player, scoring) {
@@ -1730,7 +1751,8 @@
     const pick = slot.shown;
     if (!pick) return h("span", { class: "pick none" }, h("span", { "aria-hidden": "true" }, "—"), h("span", { class: "sr-only" }, "no pick"));
     const score = scoreText(pick.home, pick.away);
-    const pts = pick.points;
+    const inPlay = f.live && f.homeScore != null && f.awayScore != null;
+    const pts = pick.points ?? (inPlay ? L.pointsFor([pick.home, pick.away], [Number(f.homeScore), Number(f.awayScore)], scoring) : null);
     if (slot.shownKind !== "confirmed") {
       const why = pick.reason === "restricted_deadline_day" ? "submitted on deadline day under the last-submitter rule" : "late pick";
       return h("span", { class: "pick fun" },
@@ -1748,7 +1770,7 @@
     const spoken = pts === scoring.exact ? `exact score, ${plural(pts, "point")}` : pts === scoring.result ? `right result, ${plural(pts, "point")}` : "0 points";
     return h("span", { class: "pick" },
       h("span", { class: "pick-score" }, score),
-      pts != null && [h("span", { class: `pts ${cls}`, "aria-hidden": "true" }, pts > 0 ? `+${pts}` : "0"), h("span", { class: "sr-only" }, spoken)]);
+      pts != null && [h("span", { class: `pts ${cls}${inPlay ? " provisional" : ""}`, "aria-hidden": "true" }, pts > 0 ? `+${pts}` : "0"), h("span", { class: "sr-only" }, inPlay ? `${spoken} if it ends like this` : spoken)]);
   }
 
   function predictionCell(slot) {
@@ -1822,10 +1844,10 @@
   function buildGrid(m, gw, predictionsOnly = false) {
     return h("div", { class: "grid-wrap" }, h("table", { class: "grid" },
       h("caption", { class: "sr-only" }, `${gw.label}: ${predictionsOnly ? "predictions" : "everyone's picks and points"}`),
-      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Fixture"), m.players.map(p => h("th", { scope: "col" }, token(p, "ok"), nameOf(p))))),
-      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f, splitText(m, f)), m.players.map(p => h("td", {},
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Fixture"), h("th", { scope: "col", class: "gx-score" }, "Score"), m.players.map(p => h("th", { scope: "col" }, token(p, "ok"), nameOf(p))))),
+      h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f, splitText(m, f)), scoreCell(f), m.players.map(p => h("td", {},
         predictionsOnly ? predictionCell(f.picks[p]) : pickCell(f, p, m.season.scoring)))))),
-      !predictionsOnly && h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), m.players.map(p => {
+      !predictionsOnly && h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), h("td", {}), m.players.map(p => {
         const how = gw.compliance[p].state;
         return h("td", {}, h("b", {}, gw.points[p]), (how === "void" || how === "missed") && h("span", { class: "cell-note" }, how));
       })))));

@@ -16,6 +16,7 @@
   const DEFAULT_SCORING = { exact: 3, result: 1, miss: 0 };
   const DEFAULT_TRACKED = ["MUN", "ARS", "BRE", "TOT"];
   const LONDON = "Europe/London";
+  const QUICK_TURNAROUND_MS = 48 * 3600 * 1000;
   const londonParts = new Intl.DateTimeFormat("en-GB", {
     timeZone: LONDON, year: "numeric", month: "2-digit", day: "2-digit",
   });
@@ -101,7 +102,7 @@
     if (!gw.deadlinePassed) return { state: "pending", counted: false, reason: null };
     if (sub.status !== "submitted") return { state: "missed", counted: false, reason: "missed" };
     if (gw.restriction.players.includes(player)) {
-      if (sub.submittedAt && londonDate(sub.submittedAt) === londonDate(gw.deadlineUtc)) {
+      if (!gw.quickTurnaround && sub.submittedAt && londonDate(sub.submittedAt) === londonDate(gw.deadlineUtc)) {
         return { state: "void", counted: false, reason: "restricted_deadline_day" };
       }
       if ((gw.lastSubmitters || []).includes(player)) {
@@ -126,7 +127,7 @@
       };
     }
     const restricted = gw.restriction.players.includes(player);
-    if (restricted && londonDate(now) === londonDate(gw.deadlineUtc)) {
+    if (restricted && !gw.quickTurnaround && londonDate(now) === londonDate(gw.deadlineUtc)) {
       return {
         blocked: true, level: "error", reason: "restricted_deadline_day",
         messages: [
@@ -139,9 +140,9 @@
     let level = "ok";
     if (restricted) {
       level = "warn";
-      messages.push(
-        "Can't go last: submit before deadline day and don't be the last to submit, or your week scores 0.",
-      );
+      messages.push(gw.quickTurnaround
+        ? "Can't go last: don't be the last to submit, or your week scores 0."
+        : "Can't go last: submit before deadline day and don't be the last to submit, or your week scores 0.");
       const others = model.players.filter(p => p !== player);
       if (others.every(p => gw.submissions[p].status === "submitted")) {
         level = "error";
@@ -250,6 +251,8 @@
         fixtures,
         submissions,
         restriction,
+        // Deadline under 48h after the previous gameweek's last kick-off: no deadline-day ban.
+        quickTurnaround: !!prev && deadlineMs - Math.max(...prev.fixtures.map(f => toMs(f.kickoffUtc))) < QUICK_TURNAROUND_MS,
         lastSubmitters: null,
         compliance: {},
         points: {},

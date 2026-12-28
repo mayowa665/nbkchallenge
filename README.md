@@ -32,7 +32,9 @@ The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2
   17:00 the day before it kicks off.
 - **The last-submitter rule:** whoever submitted last in a gameweek (or didn't submit at all)
   can't submit **last** or **on deadline day** the following gameweek. Breaking this rule means
-  that player scores 0 for the week. Look for **Can't go last** on the page.
+  that player scores 0 for the week. Look for **Can't go last** on the page. If the deadline is
+  under 48 hours after the previous gameweek's last kick-off, the deadline-day ban is dropped
+  (they still can't go last).
 - **PIN:** the first time you use the page you set a PIN. Your picks only count once you confirm
   them with your PIN. Without a PIN they're saved as a draft, which never counts. Confirming
   covers every open game in one go, and confirmed (or fun) scores can't be changed.
@@ -51,7 +53,8 @@ GitHub Pages (index.html + app.js + logic.js): the table, rules, Predict, Gamewe
 - `logic.js` is the rules engine (scoring, table, NBK, the last-submitter rule, stats). The page
   runs it on live data, so the table updates as soon as a result syncs.
 - The database enforces the deadline: anything saved after it becomes a fun pick. It also turns a
-  restricted player's deadline-day picks into fun picks.
+  restricted player's deadline-day picks into fun picks (except on a quick turnaround).
+- While a gameweek is in play, the Table tab shows each game's live score against everyone's picks.
 
 No free feed covers the English cups, so FA Cup and Carabao Cup ties are typed into
 `data/manual_fixtures.json`. The instructions are inside the file, and DEPLOYMENT.md covers it too.
