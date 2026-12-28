@@ -935,7 +935,6 @@ td.gx-score.live b { color: var(--bad-fg); }
 .trumps [aria-pressed="true"] { background: var(--card-2); border-radius: 8px; border-color: transparent; }
 .wins .trumps [aria-pressed="true"] { background: #0A6B42; color: #fff; }
 .draws .trumps [aria-pressed="true"] { background: var(--gold); color: var(--sink); }
-.trump-result { padding: .5rem .75rem; border: 2px solid var(--edge); border-radius: 12px; background: var(--card); }
 .pcard summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-inline: .4rem; border-top: 1.5px solid var(--hair); font-weight: 700; font-size: .86rem; cursor: pointer; list-style: none; }
 .pcard summary::-webkit-details-marker { display: none; }
 .pcard details[open] .chev { transform: rotate(180deg); }

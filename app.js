@@ -1917,6 +1917,20 @@
     }
     const key = revealBtn || pinballBtn || launch;
     const host = e.currentTarget;
+    // a second tap puts it away, unless it's a reveal that hasn't played yet
+    if (!launch && button.getAttribute("aria-pressed") === "true" && !$(".reveal-list.waiting", button.closest("[data-reveal]"))) {
+      const focused = document.activeElement === button;
+      state.revealed.delete(key);
+      state.pinball.delete(key);
+      if (host.id === "week-card") {   // or the Table page would open it again as unseen
+        state.seenReveal.add(key);
+        store.set("seenReveal", [...state.seenReveal]);
+      }
+      render();
+      const again = $$("[data-reveal]", host).find(el => el.dataset.reveal === key);
+      if (again && focused) $(revealBtn ? "[data-reveal-btn]" : "[data-pinball-btn]", again).focus({ preventScroll: true });
+      return;
+    }
     if (revealBtn) { state.revealed.add(key); state.pinball.delete(key); }
     else state.pinball.add(key);
     render();
@@ -2136,7 +2150,7 @@
     const on = TRUMPS.find(t => t.key === state.trump);
     const { best, winners } = trumpWinners(m, on);
     return [
-      h("p", { class: "trump-result", "aria-live": "polite" }, h("strong", {}, `${on.label}: `),
+      h("p", { class: "sr-only", "aria-live": "polite" }, h("strong", {}, `${on.label}: `),
         winners.length === m.players.length ? `all level on ${best}` : winners.length > 1 ? `${listNames(winners)} draw with ${best}` : `${nameOf(winners[0])} wins with ${best}`),
       h("p", { class: "help" }, "Tap a stat to see who wins it."),
       h("ul", { class: "pcards" }, m.table.map(row => buildPlayerCard(m, row))),
