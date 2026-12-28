@@ -155,6 +155,16 @@
     return { blocked: false, level, reason: restricted ? "restricted" : null, messages };
   }
 
+  /**
+   * The weeks being played, oldest first: from the deadline until the end of the day the last game is on.
+   * Two can overlap, when a deadline falls before the previous week's last game. Never more than the
+   * latest two, so a game whose result never arrives can't pile weeks up.
+   */
+  function weeksInPlay(gameweeks, now) {
+    return gameweeks.filter(g => g.status === "locked" || g.status === "live" ||
+      (g.status === "complete" && londonDate(Math.max(...g.fixtures.map(f => toMs(f.kickoffUtc)))) === londonDate(now))).slice(-2);
+  }
+
   // ---------- model ----------
   function buildModel(board, nowInput) {
     const now = toMs(nowInput) ?? Date.now();
@@ -322,6 +332,7 @@
       openGameweeks: open,
       currentGameweek: open[0] || null,
       previousGameweek: passed[passed.length - 1] || null,
+      inPlay: weeksInPlay(gameweeks, now),
       liveGameweek: gameweeks.filter(g => g.status === "live").slice(-1)[0] || null,
       postponed,
       progress: {

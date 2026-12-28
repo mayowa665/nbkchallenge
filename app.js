@@ -337,6 +337,7 @@
     player: store.get("player"),
     predictGw: null,
     revealed: new Set(),
+    seenReveal: new Set(store.get("seenReveal") || []),   // weeks whose reveal has played on the Table page
     entries: store.get("entries") || {},   // player -> fixture id -> { h, a }
     saved: {},                              // what we know is on the server, same shape + kind
     pin: "",
@@ -988,13 +989,28 @@
     }
     mount($("#league-foot"), () => buildLeagueFoot(m));
     syncReplay();
-    mount($("#week-card"), () => m.liveGameweek ? buildLiveCard(m, m.liveGameweek) : buildWeekCard(m));
+    mount($("#week-card"), () => m.inPlay.length ? m.inPlay.map(gw => buildPlayCard(m, gw)) : buildWeekCard(m));
+    syncPinball();
+    awaitReveals();
   }
 
-  function buildLiveCard(m, gw) {
-    return h("section", { class: "card week-card live-card", "aria-labelledby": "live-title" },
-      h("h3", { id: "live-title" }, gw.label, statusBadge(gw)),
-      buildGrid(m, gw));
+  /**
+   * A week from its deadline to the end of its last day. Before the first game: the reveal. After that:
+   * the picks with live points, and the reveal underneath, open if it hasn't been seen on this phone yet.
+   */
+  function buildPlayCard(m, gw) {
+    const waiting = gw.status === "locked", id = `play-${safeId(gw.key)}`;
+    const first = gw.fixtures[0];
+    const revealed = hasPicks(m, gw);
+    return h("section", { class: "card week-card play-card", "aria-labelledby": id },
+      h("div", { class: "play-head" },
+        h("h3", { id }, gw.label, waiting ? h("span", { class: "badge locked" }, icon("lock"), revealed ? "Picks are in" : "Locked") : statusBadge(gw)),
+        waiting && revealed && replayReveal(gw)),
+      waiting && h("p", { class: "play-first" }, "First game ", timeEl(first.kickoffUtc), " ",
+        h("span", { class: "countdown", "data-countdown": toMs(first.kickoffUtc) })),
+      waiting
+        ? [revealed && h("div", { class: "reveal", "data-reveal": gw.key }, buildRevealList(m, gw)), buildGwNotes(m, gw)]
+        : [buildGrid(m, gw), revealed && buildReveal(m, gw, !state.seenReveal.has(gw.key))]);
   }
 
   // ---------- 7. deadline + restrictions: slim strip (always visible) and week card (Table tab) ----------
@@ -1021,9 +1037,9 @@
         gw
           ? [
             h("p", { class: "strip-main" },
-              h("strong", {}, gw.label),
-              h("span", {}, "Deadline ", timeEl(gw.deadlineUtc)),
+              h("strong", {}, "Next deadline"),
               h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
+            h("p", { class: "strip-when" }, h("span", {}, `${gw.label} · `, timeEl(gw.deadlineUtc))),
             h("p", { class: "strip-sub" },
               gw.isDeadlineDay && h("span", { class: "tag restricted" }, icon("alert"), "Deadline day"),
               h("span", {}, `Can't go last: ${cantGoLastText(m, gw)}`)),
@@ -1781,23 +1797,63 @@
     ].filter(Boolean).join(" · ");
   }
 
-  function buildReveal(m, gw) {
-    if (!gw.fixtures.some(f => f.kickedOff)) return null;
+  const hasPicks = (m, gw) => gw.fixtures.some(f => m.players.some(p => f.picks[p].shown));
+
+  /** The same replay icon as the one above the podium. */
+  function replayReveal(gw) {
+    return h("button", { type: "button", class: "btn small quiet replay", "data-replay-btn": gw.key, "aria-label": `Replay ${gw.label} reveal` },
+      icon("play"), h("span", { class: "replay-word" }, "Replay"));
+  }
+
+  function buildReveal(m, gw, open = false) {
+    if (!gw.deadlinePassed || !hasPicks(m, gw)) return null;
     const pinball = state.pinball.has(gw.key);
-    const shown = state.revealed.has(gw.key) && !pinball;
-    const label = pick => scoreText(pick.home, pick.away);
+    const shown = (open || state.revealed.has(gw.key)) && !pinball;
     return h("div", { class: "reveal", "data-reveal": gw.key },
-      h("div", { class: "seg", role: "group", "aria-label": `Reveal ${gw.label}` },
-        h("button", { type: "button", "data-reveal-btn": gw.key, "aria-pressed": String(shown) }, icon("play"), "Reveal"),
-        gw.fixtures.some(f => f.finished) && h("button", { type: "button", "data-pinball-btn": gw.key, "aria-pressed": String(pinball) }, icon("play"), "Pinball")),
+      h("div", { class: "reveal-bar" },
+        h("div", { class: "seg", role: "group", "aria-label": `Reveal ${gw.label}` },
+          h("button", { type: "button", "data-reveal-btn": gw.key, "aria-pressed": String(shown) }, "Reveal"),
+          gw.fixtures.some(f => f.finished) && h("button", { type: "button", "data-pinball-btn": gw.key, "aria-pressed": String(pinball) }, "Pinball")),
+        shown && replayReveal(gw)),
       pinball && R.buildPinball(m, gw),
-      h("ol", { class: "reveal-list", hidden: !shown }, gw.fixtures.map(f => h("li", { class: "reveal-fx" },
+      shown && buildRevealList(m, gw));
+  }
+
+  function buildRevealList(m, gw) {
+    const label = pick => scoreText(pick.home, pick.away);
+    return h("ol", { class: "reveal-list" }, gw.fixtures.map(f => h("li", { class: "reveal-fx" },
         h("div", { class: "reveal-lanes" }, [["h", f.home], ["d", "Draw"], ["a", f.away]].map(([side, name]) =>
           h("div", { class: "reveal-lane" },
             h("span", { class: "reveal-label" }, name),
             h("span", { class: "reveal-tokens" }, m.players.filter(p => f.picks[p].shown && sideOf(f.picks[p].shown) === side)
               .map(p => h("span", { class: "reveal-token", title: `${nameOf(p)} ${label(f.picks[p].shown)}` },
-                token(p, "ok"), h("small", {}, label(f.picks[p].shown))))))))))));
+                token(p, "ok"), h("small", {}, label(f.picks[p].shown)))))))))));
+  }
+
+  /**
+   * On the Table page a reveal plays by itself once, the first time it's scrolled into view. Until then its
+   * picks stay hidden, so they aren't given away first. Later visits, and phones set to reduce motion, just show them.
+   */
+  const revealWatch = "IntersectionObserver" in window && new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) playFirstReveal(e.target);
+  }, { threshold: .4 });
+  function awaitReveals() {
+    if (!revealWatch || still()) return;
+    for (const list of $$("#week-card .reveal-list")) {
+      const { reveal } = list.closest("[data-reveal]").dataset;
+      if (state.seenReveal.has(reveal) || list.classList.contains("waiting")) continue;
+      list.classList.add("waiting");
+      revealWatch.observe(list);
+    }
+  }
+  function playFirstReveal(list) {
+    const { reveal } = list.closest("[data-reveal]").dataset;
+    revealWatch.unobserve(list);
+    list.classList.remove("waiting");
+    state.revealed.add(reveal);
+    state.seenReveal.add(reveal);
+    store.set("seenReveal", [...state.seenReveal]);
+    playReveal(list);
   }
 
   function playReveal(list) {
@@ -1820,9 +1876,15 @@
   }
 
   function onRevealClick(e) {
-    const button = e.target.closest("[data-reveal-btn], [data-pinball-btn], [data-launch]");
+    const button = e.target.closest("[data-reveal-btn], [data-pinball-btn], [data-launch], [data-replay-btn]");
     if (!button) return;
-    const { revealBtn, pinballBtn, launch } = button.dataset;
+    const { revealBtn, pinballBtn, launch, replayBtn } = button.dataset;
+    if (replayBtn) {
+      const list = $$("[data-reveal]", e.currentTarget).filter(el => el.dataset.reveal === replayBtn).map(el => $(".reveal-list", el))[0];
+      if (list && list.classList.contains("waiting")) playFirstReveal(list);
+      else playReveal(list);
+      return;
+    }
     const key = revealBtn || pinballBtn || launch;
     const host = e.currentTarget;
     if (revealBtn) { state.revealed.add(key); state.pinball.delete(key); }
@@ -1830,7 +1892,12 @@
     render();
     const box = $$("[data-reveal]", host).find(el => el.dataset.reveal === key);
     if (!box) return;
-    if (revealBtn) { playReveal($(".reveal-list", box)); return; }
+    if (revealBtn) {
+      const list = $(".reveal-list", box);
+      if (list.classList.contains("waiting")) playFirstReveal(list);
+      else playReveal(list);
+      return;
+    }
     const cab = $(".cab", box);
     if (pinballBtn) cab.scrollIntoView({ block: "start", behavior: still() ? "auto" : "smooth" });
     R.playPinball(cab, state.model, state.model.gameweeks.find(g => g.key === key));
@@ -1911,12 +1978,15 @@
       h("summary", { id: `gws-${id}` },
         h("h3", { class: "gw-head" },
           h("span", { class: "gw-num" }, gw.label, statusBadge(gw),
-            isCurrent && h("span", { class: "tag" }, "Current"),
+            isCurrent && h("span", { class: "tag" }, m.inPlay.length ? "Next" : "Current"),
             !gw.deadlinePassed && !isCurrent && h("span", { class: "tag provisional" }, "Provisional")),
           h("span", { class: "gw-sub" }, `${gw.title} · ${fmtRange(first.kickoffUtc, last.kickoffUtc)}`)),
         h("span", { class: "gw-side" }, icon("down", "chev"))),
       h("div", { class: "gw-body" }, buildGwBody(m, gw, index, isCurrent)));
   }
+
+  /** Where "Jump to" goes: the week being played, or the next one to predict. */
+  const jumpWeek = m => m.inPlay[0] || m.currentGameweek || m.gameweeks[m.gameweeks.length - 1];
 
   /** The teletext page on show. Weeks can't disappear, but a page number is still checked. */
   const teletextPage = m => Math.min(state.page ?? R.latestPage(m), m.gameweeks.length);
@@ -1950,9 +2020,9 @@
       mount($("#gw-postponed"), () => null);
       return;
     }
-    const target = m.currentGameweek || m.liveGameweek || m.gameweeks[m.gameweeks.length - 1];
+    const target = jumpWeek(m);
     if (!state.openGw) {
-      state.openGw = new Set([m.liveGameweek, m.currentGameweek].filter(Boolean).map(g => g.key));
+      state.openGw = new Set([...m.inPlay, m.currentGameweek].filter(Boolean).map(g => g.key));
       if (!state.openGw.size && target) state.openGw.add(target.key);
     }
     mount($("#gw-tools"), () => m.gameweeks.length > 0 && h("div", { class: "gw-tools" },
@@ -1985,7 +2055,7 @@
     if (action === "open") state.openGw = new Set(m.gameweeks.map(g => g.key));
     else if (action === "close") state.openGw = new Set();
     else {
-      const target = m.currentGameweek || m.liveGameweek || m.gameweeks[m.gameweeks.length - 1];
+      const target = jumpWeek(m);
       if (!target) return;
       state.openGw.add(target.key);
       syncGameweeks();
@@ -2280,6 +2350,7 @@
     $("#predict-submit").addEventListener("input", onSubmitBoxInput);
     $("#prediction-grid").addEventListener("click", onRevealClick);
     $("#gw-list").addEventListener("click", onRevealClick);
+    $("#week-card").addEventListener("click", onRevealClick);
     $("#predict-submit").addEventListener("click", onSubmitBoxClick);
     $("#predict-result").addEventListener("click", e => {
       if (!e.target.closest("#result-dismiss")) return;

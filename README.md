@@ -15,8 +15,9 @@ how far along the track the cars are, and live points set their relative positio
 
 On Predict, **Show predictions** displays confirmed and fun picks as soon as they're submitted,
 with a "3 back Ipswich · 1 draw" summary per game. After confirming, the entry form disappears;
-your scores are in **Show predictions**. Draft scores stay private. Once a gameweek kicks off,
-**Reveal** (on Gameweeks) animates everyone's faces into home / draw / away lanes.
+your scores are in **Show predictions**. Draft scores stay private. Once a deadline passes,
+**Reveal** animates everyone's faces into home / draw / away lanes. It takes over the Table page
+at that point, then gives way to live scores, and Predict comes back the day after the last game.
 
 The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2027** (UK dates).
 

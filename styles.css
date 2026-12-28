@@ -277,6 +277,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .strip p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .6rem; }
 .strip-main { font-weight: 600; font-size: .95rem; }
 .strip-main strong { font-weight: 800; font-size: 1.05rem; }
+.strip-when { font-weight: 600; font-size: .95rem; }
 .strip-sub, .strip-status { font-size: .88rem; color: var(--ink-2); font-weight: 600; }
 .strip-status.warn { color: var(--bad-fg); }
 .strip-status .ico { margin-right: -.3rem; }
@@ -323,8 +324,9 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 /* ---------- table tab ---------- */
 .table-grid, .table-visual, .table-data { display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .classic { container-type: inline-size; }
-.table-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
-#live-slot { margin-inline-end: auto; }
+/* view buttons always sit top left of what they control, with replay right beside them */
+.table-actions, .play-head, .reveal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+#live-slot { order: 1; margin-left: auto; }
 
 /* view buttons: a row of two, the current one filled in */
 .seg { display: inline-flex; justify-self: start; border: 2px solid var(--edge); border-radius: 12px; overflow: hidden; background: var(--card); box-shadow: 2px 2px 0 var(--shadow); }
@@ -558,7 +560,11 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 
 .week-card { display: grid; gap: .75rem; padding: .9rem; }
 .week-card h3 { font-size: 1.3rem; line-height: 1.15; }
-.live-card h3 .badge { margin-left: .5rem; vertical-align: middle; }
+.play-card h3 .badge { margin-left: .5rem; vertical-align: middle; }
+.play-card + .play-card { margin-top: 1rem; }
+.play-first { font-weight: 600; font-size: .95rem; color: var(--ink-2); }
+.play-first .countdown { margin-left: .4rem; color: var(--ink); }
+.play-card .reveal, .play-card .gw-notes { margin-top: 0; }
 .week-sub { display: block; margin-top: .1rem; font-weight: 600; font-size: .95rem; line-height: 1.3; color: var(--ink-2); }
 .week-card .btn { justify-self: start; }
 .deadline {
@@ -721,6 +727,7 @@ td.gx-score.live b { color: var(--bad-fg); }
 .reveal-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
 .reveal-lane { display: grid; align-content: start; justify-items: center; gap: .35rem; min-height: 4.6rem; padding: .35rem .2rem; border: 1.5px dashed var(--hair); border-radius: 10px; }
 .reveal-label { font-size: .72rem; font-weight: 800; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
+.reveal-list.waiting .reveal-tokens { visibility: hidden; }
 .reveal-tokens { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; }
 .reveal-token { display: grid; justify-items: center; gap: .1rem; }
 .reveal-token .tok { width: 28px; height: 28px; }
@@ -895,11 +902,12 @@ td.gx-score.live b { color: var(--bad-fg); }
 
 @media (max-width: 479px) {
   /* one row on a phone: the replay button keeps its icon and its spoken label */
-  .table-actions { gap: .35rem; }
+  .table-actions, .play-head, .reveal-bar { gap: .35rem; }
   #table-actions .live-pill { margin-block: .1rem; }
+  #live-slot { order: 0; margin-left: 0; }
   #live-slot:not(:empty) { flex-basis: 100%; }
   .replay-word { display: none; }
-  #nbk-action { width: 44px; }
+  #nbk-action, .replay { width: 44px; }
 }
 
 @media (min-width: 720px) {
@@ -922,7 +930,7 @@ td.gx-score.live b { color: var(--bad-fg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #nbk-action, .race-banana { display: none; }
+  #nbk-action, .replay, .race-banana { display: none; }
   *, *::before, *::after {
     animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: .001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;

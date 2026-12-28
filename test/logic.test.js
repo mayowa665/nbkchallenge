@@ -267,3 +267,19 @@ test("timestamps Safari can't parse natively give the same instant", () => {
   assert.equal(L.toMs(null), null);
   assert.equal(L.londonDate("garbage"), null);
 });
+
+test("a week is in play from its deadline until the end of its last day", () => {
+  const at = (iso, status = "FINISHED", deadlineB) => {
+    const b = board({ deadlineB });
+    if (status !== "FINISHED") Object.assign(b.fixtures[1], { status, home_score: null, away_score: null });
+    return L.buildModel(b, Date.parse(iso)).inPlay.map(g => `${g.key} ${g.status}`);
+  };
+  assert.deepEqual(at("2027-04-02T15:59:00Z", "TIMED"), []);                  // still open
+  assert.deepEqual(at("2027-04-02T16:00:00Z", "TIMED"), ["B locked"]);        // deadline, no game yet
+  assert.deepEqual(at("2027-04-03T12:00:00Z", "IN_PLAY"), ["B live"]);
+  assert.deepEqual(at("2027-04-03T14:00:00Z"), ["B complete"]);
+  assert.deepEqual(at("2027-04-03T22:59:00Z"), ["B complete"]);               // 23:59 in London
+  assert.deepEqual(at("2027-04-03T23:01:00Z"), []);                           // the next day
+  // a deadline before the previous week's last game: both, the older one first
+  assert.deepEqual(at("2027-03-20T18:00:00Z", "TIMED", "2027-03-20T17:00:00Z"), ["A complete", "B locked"]);
+});
