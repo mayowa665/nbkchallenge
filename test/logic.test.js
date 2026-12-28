@@ -283,3 +283,28 @@ test("a week is in play from its deadline until the end of its last day", () => 
   // a deadline before the previous week's last game: both, the older one first
   assert.deepEqual(at("2027-03-20T18:00:00Z", "TIMED", "2027-03-20T17:00:00Z"), ["A complete", "B locked"]);
 });
+
+const headline = (m, id) => (m.stats.headlines.find(x => x.id === id) || {}).text;
+
+test("the Goldfish says 2-1 every game and is compared with the leader", () => {
+  const now = Date.parse("2027-04-10T12:00:00Z");
+  const fish = picks => headline(L.buildModel(board({ subsA: allSubmitA, picks }), now), "goldfish");
+  // results are 2-1 and 1-1, so it has 3
+  assert.match(fish([pick("Mayowa", 1, 1, 0)]), /It would have 3 points\. Mayowa leads the table with 1\.$/);
+  assert.match(fish([pick("Mayowa", 1, 2, 1)]), /Mayowa is level with it\.$/);
+  const both = board({ subsA: allSubmitA, subsB: allSubmitA.map(([p], i) => [p, `2027-03-2${i + 2}T10:00:00Z`]), picks: [pick("Mayowa", 1, 2, 1), pick("Mayowa", 2, 1, 1)] });
+  assert.match(headline(L.buildModel(both, now), "goldfish"), /Mayowa is beating it with 6\.$/);
+  assert.equal(headline(L.buildModel(both, Date.parse("2027-03-01T12:00:00Z")), "goldfish"), undefined);   // nothing revealed yet
+});
+
+test("kiss of death needs a club that keeps letting someone down", () => {
+  const now = Date.parse("2027-04-10T12:00:00Z");
+  const kiss = (a, b, scoreA) => {
+    const raw = board({ subsA: allSubmitA, subsB: allSubmitA.map(([p], i) => [p, `2027-03-2${i + 2}T10:00:00Z`]), picks: [pick("Con", 1, ...a), pick("Con", 2, ...b)] });
+    Object.assign(raw.fixtures[0], { home_score: scoreA[0], away_score: scoreA[1] });
+    return headline(L.buildModel(raw, now), "kiss");
+  };
+  assert.equal(kiss([1, 0], [2, 0], [0, 1]), "Con backed Arsenal 2 times. They won none of them.");
+  assert.equal(kiss([1, 0], [2, 0], [2, 1]), undefined);   // won one of two
+  assert.equal(kiss([1, 1], [2, 0], [0, 1]), undefined);   // a draw isn't backing anyone
+});

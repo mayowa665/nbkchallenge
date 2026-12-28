@@ -605,6 +605,18 @@
     };
     const names = who => who.length === 1 ? who[0] : `${who.slice(0, -1).join(", ")} and ${who[who.length - 1]}`;
 
+    // The Goldfish says 2-1 to the home team every single time.
+    if (finishedFixtures.length) {
+      const fish = finishedFixtures.reduce((s, f) => s + pointsFor([2, 1], [f.homeScore, f.awayScore], scoring), 0);
+      const top = Math.max(...model.table.map(r => r.points));
+      const leaders = model.table.filter(r => r.points === top).map(r => r.player);
+      const verb = leaders.length > 1 ? "are" : "is";
+      add("goldfish", "🐠", "The Goldfish", `Forgets everything and says 2-1 to the home team every game. It would have ${fish} point${fish === 1 ? "" : "s"}. ` +
+        (fish === top ? `${names(leaders)} ${verb} level with it.`
+          : fish > top ? `${names(leaders)} ${leaders.length > 1 ? "lead" : "leads"} the table with ${top}.`
+            : `${names(leaders)} ${verb} beating it with ${top}.`), null, fish > top ? "bad" : "neutral");
+    }
+
     if (finishedPicks.length) {
       const sharp = best("exact");
       if (sharp && sharp.value > 0) {
@@ -666,6 +678,23 @@
         perPlayer[p].bestClub = { tla: top.tla, name: club(top.tla), ppg: round1(top.ppg), games: top.games };
         perPlayer[p].worstClub = { tla: low.tla, name: club(low.tla), ppg: round1(low.ppg), games: low.games };
       }
+    }
+
+    // kiss of death: the club that lets someone down most when they back it to win
+    const kisses = [];
+    for (const p of players) {
+      const backed = {};
+      for (const x of finishedPicks.filter(y => y.player === p && y.home !== y.away)) {
+        const side = outcome(x.home, x.away), t = (backed[side === "H" ? x.f.home : x.f.away] ||= { games: 0, won: 0 });
+        t.games++;
+        if (outcome(x.f.homeScore, x.f.awayScore) === side) t.won++;
+      }
+      for (const [team, t] of Object.entries(backed)) kisses.push({ p, team, ...t, net: t.games - 2 * t.won });
+    }
+    const worstKiss = Math.max(0, ...kisses.map(k => k.net));
+    if (worstKiss >= 2) {
+      const tied = kisses.filter(k => k.net === worstKiss);
+      add("kiss", "💋", "Kiss of death", tied.map(k => `${k.p} backed ${k.team} ${k.games} times. They won ${k.won || "none"} of them.`).join(" "), tied.length === 1 ? tied[0].p : null, "bad");
     }
 
     const hot = best("currentStreak", 1);
