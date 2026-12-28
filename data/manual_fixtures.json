@@ -21,6 +21,20 @@
   },
   "fixtures": [
     {
+      "id": 560703,
+      "_note": "football-data.org stuck on TIMED; Man Utd 2-0 Forest, 27 Dec",
+      "status": "FINISHED",
+      "home_score": 2,
+      "away_score": 0
+    },
+    {
+      "id": 560704,
+      "_note": "football-data.org stuck on TIMED; Crystal Palace 1-1 Arsenal, 27 Dec",
+      "status": "FINISHED",
+      "home_score": 1,
+      "away_score": 1
+    },
+    {
       "id": 9262701,
       "competition": "FA Cup",
       "group_label": "FA Cup - Third Round",
