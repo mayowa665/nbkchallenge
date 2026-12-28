@@ -1,7 +1,7 @@
 /*
- * NBK Challenge: the 90s views. Wacky race (Table), teletext (Gameweeks), pinball (Reveal) and
- * the vehicles on the trump cards (Stats). app.js decides when each one shows; nothing here
- * loads data or works out points. The three plan*() functions are pure, so Node can test them.
+ * NBK Challenge: the 90s views. Wacky race and vidiprinter (Table), teletext (Gameweeks), pinball
+ * (Reveal), the vehicles on the trump cards and the versus fight (Stats). app.js decides when each one
+ * shows; nothing here loads data. The plan*() functions are pure, so Node can test them.
  */
 (function () {
   "use strict";
@@ -121,10 +121,87 @@
   /** Lines on the longest page, header included, so every page can be the same height. */
   const teletextLines = (m, t) => 1 + Math.max(...Array.from({ length: m.gameweeks.length + 1 }, (_, page) => planTeletext(m, page, t).length));
 
-  if (typeof module !== "undefined" && module.exports) { module.exports = { planRace, planBananas, planPinball, planTeletext, teletextLines }; return; }
+  // A game stays on the vidiprinter until about an hour after full time, so its FT line gets seen.
+  const ON_AIR_MS = 3 * 3600000;
+  const STUCK_MS = 6 * 3600000;   // still not finished by now: the result never arrived
+  const SPELLED = { 7: "SEVEN", 8: "EIGHT", 9: "NINE", 10: "TEN" };   // big scores are spelled out, so nobody thinks it's a typo
+
+  /**
+   * What the vidiprinter types next. `seen` is what it had already typed (the last plan's `seen`, or {}).
+   * Each line is { kind, text, rows? }: `rows` is the table as it stands once that line is out, live points included.
+   */
+  function planVidiprinter(m, seen, t) {
+    const games = m.inPlay.flatMap(g => g.fixtures)
+      .filter(f => f.kickedOff && m.now < Date.parse(f.kickoffUtc) + (f.live ? STUCK_MS : ON_AIR_MS))
+      .sort((a, b) => Date.parse(a.kickoffUtc) - Date.parse(b.kickoffUtc) || a.id - b.id);
+    const scored = f => f.homeScore != null && f.awayScore != null;
+    const worth = (f, p) => { const s = f.picks[p]; return s.counted && scored(f) ? s.confirmed.points ?? t.live(s.confirmed, f) : 0; };
+    const shown = {}, lines = [];
+    for (const f of games) if (seen[f.id]) shown[f.id] = seen[f.id];
+
+    // the league table already counts finished games: take these ones out, then add back what's been typed
+    const standing = () => {
+      const typed = Object.values(shown);
+      const rows = m.table.map(r => ({
+        player: r.player,
+        points: r.points - games.reduce((s, f) => s + (f.finished ? worth(f, r.player) : 0), 0) + typed.reduce((s, x) => s + x.points[r.player], 0),
+        live: typed.reduce((s, x) => s + (x.over ? 0 : x.points[r.player]), 0),
+      })).sort((a, b) => b.points - a.points);   // stable, so level players keep the league table's order
+      rows.forEach((r, i) => { r.rank = i && rows[i - 1].points === r.points ? rows[i - 1].rank : i + 1; });
+      return rows;
+    };
+    const side = (rows, points) => rows.filter(r => r.points === points).map(r => r.player);
+    const ends = rows => ({ TOP: side(rows, rows[0].points), BOTTOM: side(rows, rows[rows.length - 1].points) });
+    const goals = n => (SPELLED[n] ? `${n} (${SPELLED[n]})` : n);
+
+    let rows = standing();
+    const start = rows;
+    for (const f of games) {
+      const old = shown[f.id], score = scored(f) ? `${f.homeScore}-${f.awayScore}` : "";
+      if (old && old.score === score && old.over === f.finished) continue;
+      const points = Object.fromEntries(m.players.map(p => [p, worth(f, p)]));
+      shown[f.id] = { score, over: f.finished, points };
+      lines.push({ kind: "score", text: (score ? `${f.home} ${goals(f.homeScore)} ${f.away} ${goals(f.awayScore)}${f.finished ? " FT" : ""}` : `${f.home} v ${f.away}: kick-off`).toUpperCase() });
+      for (const p of m.players) {
+        const change = points[p] - (old ? old.points[p] : 0);
+        if (change) lines.push({ kind: "points", text: `  ${t.name(p).toUpperCase()} ${change > 0 ? "+" : "-"}${Math.abs(change)}${points[p] === m.season.scoring.exact ? " EXACT" : ""}` });
+      }
+      const was = ends(rows);
+      rows = standing();
+      const is = ends(rows);
+      for (const end of ["TOP", "BOTTOM"]) {
+        // new there, or no longer sharing it
+        const fresh = is[end].filter(p => !was[end].includes(p) || (is[end].length === 1 && was[end].length > 1));
+        if (!fresh.length || is[end].length === rows.length) continue;
+        lines.push({ kind: "move", text: `  ${fresh.map(p => t.name(p).toUpperCase()).join(" & ")} ${is[end].length > 1 ? "JOINT" : "GOES"} ${end}` });
+      }
+      lines[lines.length - 1].rows = rows;
+    }
+    return { games, live: games.some(f => f.live), lines, seen: shown, start, rows };
+  }
+
+  /**
+   * Two players' weeks as rounds. Winning a week by n points lands n hits, and the bars are sized so the
+   * loser's always empties: whoever has more points in the league wins the fight.
+   */
+  function planVersus(m, a, b) {
+    const rounds = m.gameweeks.filter(g => g.deadlinePassed && g.finishedCount > 0).map(g => {
+      const points = [g.points[a], g.points[b]], gap = points[0] - points[1];
+      const winner = gap ? (gap > 0 ? 0 : 1) : null;
+      return { label: g.label, points, winner, hits: Math.abs(gap), exact: winner != null && g.exact[winner ? b : a] > 0 };
+    });
+    const taken = [1, 0].map(w => rounds.reduce((s, r) => s + (r.winner === w ? r.hits : 0), 0));   // hits each player takes
+    const health = Math.max(...taken, 1);
+    const down = taken.map(n => n === health && rounds.some(r => r.hits));
+    const winner = down[0] === down[1] ? null : down[0] ? 1 : 0;
+    const headline = winner != null ? (taken[winner] ? "K.O.!" : "Perfect!") : down[0] ? "Double K.O." : "Time up!";
+    return { rounds, taken, health, down, winner, headline };
+  }
+
+  if (typeof module !== "undefined" && module.exports) { module.exports = { planRace, planBananas, planPinball, planTeletext, teletextLines, planVidiprinter, planVersus }; return; }
 
   // ---------- drawing ----------
-  window.NBKRetro = function ({ h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still, format }) {
+  window.NBKRetro = function ({ h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still, flipMount, format }) {
     const faceIn = (player, mood, x, y, scale) => {
       const look = lookOf(player);
       return `<g data-mood="${mood}" transform="translate(${x} ${y}) scale(${scale})" style="${lookStyle(player)}${look.faceInk ? `;--face-ink:${look.faceInk}` : ""}"><g class="face">${faceMarkup(look)}</g></g>`;
@@ -427,7 +504,235 @@
       cab.__run = null;
     }
 
-    return { car, carName, buildRace, driveIn, dropBananas, backfire, buildTelly, buildTeletext, teletextKeys, latestPage, spinPage, buildPinball, readyPinball, playPinball };
+    // --- vidiprinter ---
+    const pause = ms => new Promise(done => setTimeout(done, ms));
+    const TAPE_LINES = 8;
+    /** Keeps the printer up to date: types whatever has changed since last time, and hides it when no games are on. */
+    function syncPrinter(box, m) {
+      const plan = m && planVidiprinter(m, box.__printer ? box.__printer.seen : {}, format);
+      if (!plan || !plan.games.length) {
+        if (box.__printer) { box.__printer.queue.length = 0; box.__printer = null; box.replaceChildren(); }
+        box.hidden = true;
+        return false;
+      }
+      const week = m.inPlay.filter(g => g.fixtures.some(f => plan.games.includes(f))).map(g => g.label).join(" + ");
+      const fresh = !box.__printer;
+      if (fresh) {
+        box.replaceChildren(h("div", { class: "vidi-head" }, h("h3", {}), h("span", {})),
+          h("div", { class: "vidi-tape", "aria-hidden": "true" }), h("div", { class: "vidi-table" }), h("p", { class: "sr-only", role: "status" }));
+        box.__printer = { queue: [], busy: false };
+        box.hidden = false;
+        stand(box, plan.start);
+      }
+      if (fresh || plan.live) box.querySelector(".vidi-table").hidden = !plan.live;
+      const p = box.__printer, [title, pill] = box.querySelector(".vidi-head").children;
+      if (title.textContent !== week) title.textContent = week;
+      pill.className = plan.live ? "live-pill" : "badge complete";
+      const status = plan.live ? "Live" : "Full time";
+      if (pill.textContent !== status) pill.replaceChildren(...(plan.live ? [h("span", { class: "dot pulse", "aria-hidden": "true" }), status] : [status]));
+      Object.assign(p, { seen: plan.seen, rows: plan.rows, live: plan.live });
+      if (plan.lines.length) box.querySelector("[role=status]").textContent = plan.lines.map(x => x.text.trim()).join(". ");
+      p.queue.push(...plan.lines);
+      print(box, p);
+      return true;
+    }
+    /** The table if everything ended like this. Only while something's still being played. */
+    function stand(box, rows) {
+      flipMount(box.querySelector(".vidi-table"), () => [
+        h("p", {}, "If it ends like this"),
+        h("ol", {}, rows.map(r => h("li", { "data-flip": r.player },
+          h("span", { class: "vidi-rank" }, r.rank), token(r.player, "ok"), h("span", {}, nameOf(r.player)),
+          r.live > 0 && h("span", { class: "pts p1" }, `+${r.live}`), h("b", {}, r.points, h("span", { class: "sr-only" }, r.points === 1 ? " point" : " points"))))),
+      ]);
+    }
+    async function print(box, p) {
+      if (p.busy) return;
+      p.busy = true;
+      const tape = box.querySelector(".vidi-tape");
+      while (p.queue.length && box.__printer === p) {
+        const { kind, text, rows } = p.queue.shift(), line = h("div", { class: `vidi-${kind}` });
+        // off screen, or a long backlog: only the end of it gets typed out
+        const instant = still() || document.hidden || !box.offsetParent || p.queue.length >= TAPE_LINES - 1;
+        tape.append(line);
+        while (tape.children.length > TAPE_LINES) tape.firstChild.remove();
+        if (instant) line.textContent = text;
+        else {
+          const typed = document.createTextNode("");
+          line.append(typed, h("i"));
+          for (let n = 1; n <= text.length && box.__printer === p; n++) { typed.data = text.slice(0, n); if (text[n - 1] !== " ") await pause(24); }
+          line.textContent = text;
+        }
+        if (rows && box.__printer === p) stand(box, rows);
+        if (!instant) await pause(rows ? 500 : 220);
+      }
+      p.busy = false;
+      if (box.__printer !== p) return;
+      stand(box, p.rows);
+      box.querySelector(".vidi-table").hidden = !p.live;
+    }
+
+    // --- versus ---
+    const limb = (d, w, colour) => [[w + 6, INK], [w, colour]].map(([width, stroke]) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`).join("");
+    const glove = (x, y) => `<circle cx="${x}" cy="${y}" r="13" fill="#E5232F" stroke="${INK}" stroke-width="3"/><path d="M${x - 6} ${y - 5}q5-4 10 0" fill="none" stroke="#FF9A9F" stroke-width="3" stroke-linecap="round"/>`;
+    /** Facing right; the right-hand fighter is mirrored in CSS. */
+    function fighter(player) {
+      const kit = lookOf(player).colour;
+      return art("0 0 130 172", `<ellipse cx="62" cy="166" rx="46" ry="6" fill="#0004"/><g class="vs-body">` +
+        limb("M54 112L40 134 34 156", 12, "#fff") + limb("M72 112L90 132 88 156", 12, "#fff") +
+        `<path d="M26 164v-8h14l8 8zM80 164v-8h14l10 8z" fill="${INK}" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>` +
+        limb("M50 78L62 98 80 88", 11, kit) + glove(84, 84) +
+        `<path d="M44 68q20-8 38 0l2 34H42z" fill="${kit}" ${line}/><path d="M42 100h42l4 22H66l-3-8-4 8H38z" fill="#fff" ${line}/>` +
+        faceIn(player, "ok", 32, 4, 1.32) +
+        `<g class="vs-arm">${limb("M76 80L90 100 102 88", 11, kit)}${glove(107, 83)}</g></g>`);
+    }
+    /** A back street at sunset, with a goal painted on the wall. */
+    const STREET = (() => {
+      const houses = range(8).map(i => {
+        const x = i * 104 - 12, lit = on => (on ? "#FFD98A" : "#4A2446");
+        return `<path d="M${x} 190l52-38 52 38v110H${x}z" fill="${i % 2 ? "#7A2F4A" : "#8D3A4F"}"/><path d="M${x + 66} 140h14v30h-14z" fill="#5C2440"/><path d="M${x + 20} 204h24v28h-24z" fill="${lit(i % 3)}"/><path d="M${x + 62} 204h24v28h-24z" fill="${lit(i % 3 !== 1)}"/>`;
+      }).join("");
+      const bricks = range(5).map(y => `<path d="M${(y % 2) * 31 - 20} ${262 + y * 18}h840" stroke="#B5543A" stroke-width="3" stroke-dasharray="56 6"/>`).join("");
+      const lamp = x => `<path d="M${x} 262V84" stroke="${INK}" stroke-width="7"/><path d="M${x - 34} 62h68v28h-68z" fill="${INK}"/>` + [-22, 0, 22].map(dx => `<circle cx="${x + dx}" cy="76" r="8" fill="#FFF6C8"/>`).join("");
+      return `<defs><linearGradient id="vs-sky" x2="0" y2="1"><stop stop-color="#E2553D"/><stop offset="1" stop-color="#FFC45C"/></linearGradient></defs><path fill="url(#vs-sky)" d="M0 0h800v300H0z"/><circle cx="400" cy="150" r="74" fill="#FFE9A0"/>${houses}${lamp(150)}${lamp(650)}` +
+        `<path d="M0 252h800v98H0z" fill="#CF6A48"/>${bricks}<path d="M0 246h800v9H0z" fill="#8C3A2B"/><path d="M286 350v-82h228v82" fill="none" stroke="#fff" stroke-width="7"/><path d="M0 346h800v94H0z" fill="#59606B"/><path d="M0 346h800v8H0z" fill="#3D434D"/><path d="M0 398h800" stroke="#757D89" stroke-width="4" stroke-dasharray="70 40"/>`;
+    })();
+    const BALL = `<circle cx="20" cy="20" r="17" fill="#fff" ${line}/><path d="M20 12l8 6-3 9H15l-3-9z" fill="${INK}"/><path d="M20 12V4M28 18l7-3M25 27l5 7M15 27l-5 7M12 18l-7-3" stroke="${INK}" stroke-width="2.5"/>`;
+    const POW = `<path d="M45 2l9 22 21-12-8 23 21 10-22 8 9 23-22-10-8 22-9-22-22 11 9-23L2 45l22-9-9-23 21 11z" fill="#FFE600" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/><circle cx="45" cy="45" r="13" fill="#fff"/>`;
+
+    function buildVersus(m, pair) {
+      const plan = planVersus(m, ...pair);
+      const same = m.stats.pairs.find(x => pair.includes(x.a) && pair.includes(x.b));
+      const corner = i => h("div", { class: "vs-corner" }, h("div", { class: "vs-bar" }, h("i")), h("div", { class: "vs-name" }, nameOf(pair[i])), h("div", { class: "vs-won" }));
+      return h("section", { class: "stats-block versus", "aria-labelledby": "st-versus" },
+        h("h3", { id: "st-versus" }, "Versus"),
+        h("div", { class: "vs-pick", role: "group", "aria-label": "Pick two players" }, m.players.map((p, i) => {
+          const at = pair.indexOf(p);
+          return h("button", { type: "button", id: `fighter-${i}`, "data-fighter": p, "aria-pressed": String(at >= 0) }, token(p, "ok"), nameOf(p), at >= 0 && h("span", { class: "vs-slot", "aria-hidden": "true" }, `${at + 1}P`));
+        })),
+        h("div", { class: "vs-stage", "aria-hidden": "true" },
+          art("0 0 800 440", STREET, { class: "vs-street", preserveAspectRatio: "xMidYMax slice" }),
+          h("div", { class: "vs-hud" }, corner(0), h("div", { class: "vs-week" }, "Week", h("b", {}, plan.rounds[0].label.replace(/\D+/g, ""))), corner(1)),
+          pair.map((p, i) => h("div", { class: `vs-fighter ${i ? "right" : "left"}` }, fighter(p))),
+          art("0 0 40 40", BALL, { class: "vs-ball" }), art("0 0 90 90", POW, { class: "vs-pow" }),
+          h("div", { class: "vs-msg" })),
+        h("p", { class: "sr-only", role: "status" }),
+        h("button", { type: "button", class: "btn small", id: "vs-fight", "data-fight": "" }, "Fight"),
+        h("ol", { class: "vs-rounds", "aria-label": `Points each week, ${nameOf(pair[0])} then ${nameOf(pair[1])}` }, plan.rounds.map(r =>
+          h("li", {}, h("span", {}, r.label), h("b", {}, `${r.points[0]}–${r.points[1]}`), h("span", {}, r.winner == null ? "Draw" : nameOf(pair[r.winner]))))),
+        same && same.games > 0 && h("p", { class: "vs-same" }, `Picked the same result ${same.sameResultPct}% of the time (${same.sameResult} of ${same.games}), and the same score ${same.sameScorePct}% (${same.sameScore} of ${same.games}).`));
+    }
+
+    /** Handles on one drawn fight, and the few things that change on it. */
+    function ring(box, m, pair) {
+      const all = s => [...box.querySelectorAll(s)], msg = box.querySelector(".vs-msg");
+      const men = all(".vs-fighter"), bars = all(".vs-bar i"), won = all(".vs-won"), plan = planVersus(m, ...pair);
+      const mood = (i, x) => men[i].querySelector("[data-mood]").setAttribute("data-mood", x);
+      return {
+        men, plan, mood, stage: box.querySelector(".vs-stage"), ball: box.querySelector(".vs-ball"), pow: box.querySelector(".vs-pow"),
+        say(text, small) {
+          msg.replaceChildren(text, ...(small ? [h("small", {}, small)] : []));
+          msg.classList.remove("pop"); void msg.offsetWidth; msg.classList.add("pop");
+        },
+        health: taken => bars.forEach((bar, i) => { bar.style.transform = `scaleX(${1 - taken[i] / plan.health})`; }),
+        week: r => { box.querySelector(".vs-week b").textContent = r.label.replace(/\D+/g, ""); },
+        /** Rounds won: a dot each, or a count once there are too many to fit. */
+        wins: n => won.forEach((el, i) => el.replaceChildren(...(n[i] > 5 ? [h("i"), `×${n[i]}`] : range(n[i]).map(() => h("i"))))),
+        reset() { men.forEach((el, i) => { el.className = `vs-fighter ${i ? "right" : "left"}`; mood(i, "ok"); }); },
+      };
+    }
+    /** Straight to the result. */
+    function settleVersus(box, m, pair) {
+      const r = ring(box, m, pair), { plan } = r, names = pair.map(nameOf);
+      r.reset();
+      r.health(plan.taken);
+      r.week(plan.rounds[plan.rounds.length - 1]);
+      r.wins([0, 1].map(i => plan.rounds.filter(x => x.winner === i).length));
+      plan.down.forEach((out, i) => { if (out) { r.men[i].classList.add("ko"); r.mood(i, "dizzy"); } });
+      if (plan.winner != null) { r.men[plan.winner].classList.add("won"); r.mood(plan.winner, "happy"); }
+      const small = plan.winner != null ? `${names[plan.winner]} wins` : plan.down[0] ? "All square" : "Nobody landed a hit";
+      r.say(plan.headline, small);
+      box.querySelector("[role=status]").textContent = `${names.join(" v ")}: ${plan.headline} ${small}`;
+      box.querySelector("[data-fight]").textContent = "Rematch";
+    }
+    /** Plays every week as a round. Pressing the button again while it runs skips to the result. */
+    async function playVersus(box, m, pair) {
+      const stage = box.querySelector(".vs-stage");
+      if (!stage) return;
+      if (stage.__run) { stage.__run.skip = true; return; }
+      if (still() || typeof stage.animate !== "function") { settleVersus(box, m, pair); return; }
+      const run = stage.__run = { skip: false };
+      stage.classList.add("on");
+      const r = ring(box, m, pair), { plan, men } = r;
+      const over = () => run.skip || !stage.isConnected;
+      const pace = Math.max(.4, Math.min(1, 5 / plan.rounds.length));   // a long season fights faster
+      const wait = async ms => { for (const end = performance.now() + ms * pace; !over() && performance.now() < end;) await pause(Math.min(40, Math.max(0, end - performance.now()))); };
+      const taken = [0, 0], wins = [0, 0];
+      const hit = (who, n) => {
+        taken[who] += n;
+        men[who].classList.remove("ouch"); void men[who].offsetWidth; men[who].classList.add("ouch");
+        r.mood(who, "shock");
+        r.pow.style.left = who ? "64%" : "11%";
+        r.pow.classList.remove("on"); void r.pow.getBoundingClientRect(); r.pow.classList.add("on");
+        r.health(taken);
+      };
+      box.querySelector("[data-fight]").textContent = "Skip";
+      r.reset(); r.health(taken); r.wins(wins); r.week(plan.rounds[0]);
+      r.say(pair.map(nameOf).join(" v "));
+      await wait(1000);
+      for (const round of plan.rounds) {
+        if (over()) break;
+        r.week(round);
+        r.say(round.label, round.points.join("–"));
+        await wait(900);
+        if (over()) break;
+        if (round.winner == null) {
+          men.forEach(el => el.classList.add("clash"));
+          await wait(240);
+          r.say("Blocked!");
+          await wait(450);
+          men.forEach(el => el.classList.remove("clash"));
+          await wait(350);
+          continue;
+        }
+        const att = men[round.winner], other = 1 - round.winner;
+        let left = round.hits;
+        if (round.exact) {
+          r.say("Exact score!");
+          att.classList.add("kick");
+          const w = stage.clientWidth, from = round.winner ? .66 : .24, to = round.winner ? .16 : .7;
+          const at = (x, s, turn) => ({ opacity: 1, transform: `translateX(${x * w}px) scale(${s}) rotate(${turn}deg)` });
+          const shot = r.ball.animate([at(from, .5, 0), at(to, 1.5, round.winner ? -720 : 720)], { duration: 520 * Math.max(.6, pace), easing: "ease-in" });
+          await shot.finished.catch(() => {});
+          if (over()) break;
+          const n = Math.min(m.season.scoring.exact, left);
+          left -= n;
+          hit(other, n);
+          await wait(600);
+          att.classList.remove("kick");
+        }
+        r.say("");
+        while (left-- > 0 && !over()) {
+          att.classList.add("go");
+          await wait(210);
+          if (over()) break;
+          hit(other, 1);
+          await wait(260);
+          att.classList.remove("go");
+          await wait(230);
+        }
+        if (over()) break;
+        wins[round.winner]++;
+        r.wins(wins);
+        men[other].classList.remove("ouch");
+        r.mood(other, "ok");
+        await wait(250);
+      }
+      stage.__run = null;
+      stage.classList.remove("on");
+      if (stage.isConnected) settleVersus(box, m, pair);
+    }
+
+    return { syncPrinter, buildVersus, settleVersus, playVersus, car, carName, buildRace, driveIn, dropBananas, backfire, buildTelly, buildTeletext, teletextKeys, latestPage, spinPage, buildPinball, readyPinball, playPinball };
   };
   window.NBKRetro.planBananas = planBananas;
 })();

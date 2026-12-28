@@ -49,6 +49,7 @@
     </div>
 
     <section id="panel-table" class="panel" role="tabpanel" aria-labelledby="tab-table" tabindex="0">
+      <div id="printer" class="vidi" hidden></div>
       <div class="table-actions" id="table-actions" hidden>
         <div id="live-slot"></div>
         <div class="seg" id="table-view" role="group" aria-label="View" hidden>
@@ -101,13 +102,14 @@
         <button type="button" data-view="teletext" aria-pressed="false">Teletext</button>
       </div>
       <div id="gw-teletext" hidden></div>
-      <div id="gw-tools"></div>
       <div id="gw-list"><p class="placeholder" aria-busy="true">Loading…</p></div>
       <div id="gw-postponed"></div>
     </section>
 
     <section id="panel-stats" class="panel" role="tabpanel" aria-labelledby="tab-stats" tabindex="0" hidden>
       <div id="stats-body"><p class="placeholder" aria-busy="true">Loading…</p></div>
+      <div id="versus-body"></div>
+      <div id="stats-more"></div>
     </section>
 
     <section id="panel-rules" class="panel" role="tabpanel" aria-labelledby="tab-rules" tabindex="0" hidden>

@@ -15,7 +15,7 @@
  * 11 rules example, tabs, toasts, confetti
  * 12 boot
  *
- * The 90s views (wacky race, teletext, pinball, trump card art) are drawn by retro.js.
+ * The 90s views (wacky race, vidiprinter, teletext, pinball, versus, trump card art) are drawn by retro.js.
  *
  * Rendering rule: build*() functions are pure (model + identity in, DOM out) and are
  * only swapped into the page when their markup changes. Anything the user is in the
@@ -349,7 +349,11 @@
     teletext: false,
     page: null,               // teletext page: 0 the table, n the nth gameweek, null the latest
     pinball: new Set(),       // gameweeks whose Reveal shows the pinball table instead of the picks
+    allHeadlines: false,      // every headline on Stats, not just the best few
     trump: "points",          // the stat being compared on the trump cards
+    versus: null,             // the two players on the versus screen, 1P first
+    versusNext: 1,            // which of them the next tap replaces
+    fought: false,            // the fight has played, or been seen, since the page opened
     more: new Set(),          // trump cards with "More" open
   };
   const now = () => Date.now() + state.skew;
@@ -553,7 +557,7 @@
     return h("span", { class: "tok", "data-mood": mood || "ok", style: lookStyle(player), "aria-hidden": "true" }, face(player));
   }
   const R = window.NBKRetro && window.NBKRetro({
-    h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still,
+    h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still, flipMount,
     format: {
       name: nameOf, when: fmtDateTime,
       live: (pick, f) => L.pointsFor([pick.home, pick.away], [Number(f.homeScore), Number(f.awayScore)], state.model.season.scoring),
@@ -904,8 +908,10 @@
   function buildLeagueFoot(m) {
     const { finished, total } = m.progress;
     const share = total ? finished / total : 0;
+    const synced = toMs(m.syncedAt);
     return h("div", { class: "progress" },
-      h("div", { class: "progress-row" }, h("span", {}, `${finished} of ${plural(total, "game")} played`)),
+      h("div", { class: "progress-row" }, h("span", {}, `${finished} of ${plural(total, "game")} played`),
+        h("span", {}, synced != null ? ["Updated ", h("span", { "data-ago": synced })] : "Not synced yet")),
       h("div", { class: "progress-bar", "aria-hidden": "true" }, h("i", { style: `--p:${share.toFixed(3)}` })));
   }
 
@@ -969,6 +975,10 @@
     $("#table-view").hidden = !m || !!state.alternate;
     pressed("#table-view", state.wacky ? "wacky" : "podium");
     if (m && state.wacky) flipMount($("#wacky-track"), () => R.buildRace(m, state.player));
+    const printing = !!R && R.syncPrinter($("#printer"), m);
+    // while the vidiprinter's on, everyone's picks go right under it
+    const above = printing ? $("#printer") : $("#classic");
+    if (above.nextElementSibling !== $("#week-card")) above.after($("#week-card"));
     if (!m) {
       mount($("#live-slot"), () => null);
       mount($("#classic"), () => state.status === "error"
@@ -977,7 +987,7 @@
       for (const id of ["league-foot", "week-card"]) mount($(`#${id}`), () => null);
       return;
     }
-    mount($("#live-slot"), () => m.liveGameweek && h("span", { class: "live-pill" },
+    mount($("#live-slot"), () => m.liveGameweek && !printing && h("span", { class: "live-pill" },
       h("span", { class: "dot pulse", "aria-hidden": "true" }), `Live · ${m.liveGameweek.label}`));
     ensureScene(m);
     const gap = (m.table.find(r => r.nbk) || {}).gapToSafety || 0;
@@ -989,7 +999,7 @@
     }
     mount($("#league-foot"), () => buildLeagueFoot(m));
     syncReplay();
-    mount($("#week-card"), () => m.inPlay.length ? m.inPlay.map(gw => buildPlayCard(m, gw)) : buildWeekCard(m));
+    mount($("#week-card"), () => m.inPlay.length ? m.inPlay.map(gw => buildPlayCard(m, gw, printing)) : buildWeekCard(m));
     syncPinball();
     awaitReveals();
   }
@@ -997,14 +1007,15 @@
   /**
    * A week from its deadline to the end of its last day. Before the first game: the reveal. After that:
    * the picks with live points, and the reveal underneath, open if it hasn't been seen on this phone yet.
+   * Under the vidiprinter, which already names the week and says it's live, the heading is just "Picks".
    */
-  function buildPlayCard(m, gw) {
+  function buildPlayCard(m, gw, printing) {
     const waiting = gw.status === "locked", id = `play-${safeId(gw.key)}`;
     const first = gw.fixtures[0];
     const revealed = hasPicks(m, gw);
     return h("section", { class: "card week-card play-card", "aria-labelledby": id },
       h("div", { class: "play-head" },
-        h("h3", { id }, gw.label, waiting ? h("span", { class: "badge locked" }, icon("lock"), revealed ? "Picks are in" : "Locked") : statusBadge(gw)),
+        h("h3", { id }, printing && !waiting ? `${gw.label} picks` : gw.label, waiting ? h("span", { class: "badge locked" }, icon("lock"), revealed ? "Picks are in" : "Locked") : !printing && statusBadge(gw)),
         waiting && revealed && replayReveal(gw)),
       waiting && h("p", { class: "play-first" }, "First game ", timeEl(first.kickoffUtc), " ",
         h("span", { class: "countdown", "data-countdown": toMs(first.kickoffUtc) })),
@@ -1031,25 +1042,44 @@
 
   function buildStrip(m) {
     const gw = m.currentGameweek;
-    const synced = toMs(m.syncedAt);
+    const nudge = gw && reminder(m, gw);
     return [
       h("div", { class: "strip-info" },
         gw
           ? [
             h("p", { class: "strip-main" },
-              h("strong", {}, "Next deadline"),
+              h("strong", {}, `${gw.label} deadline`),
               h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })),
-            h("p", { class: "strip-when" }, h("span", {}, `${gw.label} · `, timeEl(gw.deadlineUtc))),
-            h("p", { class: "strip-sub" },
-              gw.isDeadlineDay && h("span", { class: "tag restricted" }, icon("alert"), "Deadline day"),
-              h("span", {}, `Can't go last: ${cantGoLastText(m, gw)}`)),
+            h("div", { class: "strip-when" }, timeEl(gw.deadlineUtc), whosIn(m, gw)),
           ]
           : h("p", { class: "strip-main" }, h("strong", {}, m.gameweeks.length ? "Season complete" : "No fixtures yet")),
-        state.refreshError
-          ? h("p", { class: "strip-status warn" }, icon("alert"), h("span", {}, `Can't refresh. Last loaded ${state.loadedAt ? fmtTime(state.loadedAt) : "earlier"}.`))
-          : h("p", { class: "strip-status" }, synced != null ? h("span", {}, "Updated ", h("span", { "data-ago": synced })) : "Not synced yet")),
+        state.refreshError && h("p", { class: "strip-status warn" }, icon("alert"), h("span", {}, `Can't refresh. Last loaded ${state.loadedAt ? fmtTime(state.loadedAt) : "earlier"}.`))),
       h("button", { type: "button", class: "btn icon strip-refresh", id: "refresh-btn", "aria-label": "Refresh" }, icon("refresh")),
+      nudge && h("button", { type: "button", class: "strip-nudge", id: "strip-predict", "data-predict": gw.key },
+        h("span", {}, h("strong", {}, nudge[0]), nudge[1] && h("small", {}, nudge[1])), h("span", { class: "strip-go" }, "Predict", icon("right"))),
     ];
+  }
+
+  /** Four small faces: ticked if they've confirmed their picks, faded if not. */
+  function whosIn(m, gw) {
+    const isIn = p => gw.submissions[p].status === "submitted";
+    const list = on => listNames(m.players.filter(p => isIn(p) === on)) || "nobody";
+    return h("span", { class: "whos-in" },
+      m.players.map(p => h("span", { class: isIn(p) ? "in" : "out", "aria-hidden": "true" }, token(p, "ok"), isIn(p) && icon("check"))),
+      h("span", { class: "sr-only" }, `Submitted: ${list(true)}. Waiting for: ${list(false)}.`));
+  }
+
+  /** What to tell whoever uses this phone if their picks for the next deadline aren't in. Null when there's nothing to do. */
+  function reminder(m, gw) {
+    const player = state.player;
+    if (!m.players.includes(player) || weekDone(gw, player)) return null;
+    const advice = L.submissionAdvice(m, gw.key, player, now());
+    // confirmed, then a cup tie or a rearranged game joined the week
+    if (gw.submissions[player].status === "submitted") return advice.blocked || gw.fixtures.every(f => f.locked || pickedIn(f, player)) ? null : [`${gw.label} has a new game`, "You haven't picked it yet"];
+    if (advice.blocked) return [`Your ${gw.label} picks won't count`, "You can still make fun picks"];
+    if (advice.level === "error") return [`Your ${gw.label} picks won't count`, "Everyone else is already in"];
+    return [gw.submissions[player].status === "draft" ? `Your ${gw.label} picks aren't confirmed` : `You haven't picked ${gw.label}`,
+      advice.reason === "restricted" && (gw.quickTurnaround ? "You can't go last" : `Submit before ${fmtDay(gw.deadlineUtc)}, and don't go last`)];
   }
 
   function buildWeekCard(m) {
@@ -1985,9 +2015,6 @@
       h("div", { class: "gw-body" }, buildGwBody(m, gw, index, isCurrent)));
   }
 
-  /** Where "Jump to" goes: the week being played, or the next one to predict. */
-  const jumpWeek = m => m.inPlay[0] || m.currentGameweek || m.gameweeks[m.gameweeks.length - 1];
-
   /** The teletext page on show. Weeks can't disappear, but a page number is still checked. */
   const teletextPage = m => Math.min(state.page ?? R.latestPage(m), m.gameweeks.length);
 
@@ -2001,12 +2028,29 @@
     R.spinPage($("#gw-teletext"), to, () => keepFocus(renderGameweeks));
   }
 
+  /** Finished weeks fold away, latest first, so the list starts at the week being played, the next one, or the season's last. */
+  function buildGwList(m) {
+    const cards = m.gameweeks.map((gw, i) => ({ gw, card: buildGw(m, gw, i), over: gw.status === "complete" && !m.inPlay.includes(gw) }));
+    const over = cards.filter(x => x.over), rest = cards.filter(x => !x.over);
+    if (!rest.length) rest.push(over.pop());   // season over: the last week stays out
+    if (!over.length) return h("div", { class: "gw-list" }, cards.map(x => x.card));
+    const first = over[0].gw, last = over[over.length - 1].gw;
+    return h("div", { class: "gw-list" },
+      h("details", { class: "card gw gw-earlier", "data-key": "earlier" },
+        h("summary", { id: "gws-earlier" },
+          h("h3", { class: "gw-head" }, h("span", { class: "gw-num" }, "Earlier weeks"),
+            h("span", { class: "gw-sub" }, first === last ? first.label : `${first.label} to ${last.label}`)),
+          h("span", { class: "gw-side" }, icon("down", "chev"))),
+        h("div", { class: "gw-list" }, over.reverse().map(x => x.card))),
+      rest.map(x => x.card));
+  }
+
   function renderGameweeks() {
     const m = state.model;
     const teletext = !!m && m.gameweeks.length > 0 && state.teletext;
     $("#gw-view").hidden = !m || !m.gameweeks.length;
     pressed("#gw-view", teletext ? "teletext" : "list");
-    for (const id of ["gw-tools", "gw-list", "gw-postponed"]) $(`#${id}`).hidden = teletext;
+    for (const id of ["gw-list", "gw-postponed"]) $(`#${id}`).hidden = teletext;
     $("#gw-teletext").hidden = !teletext;
     mount($("#gw-teletext"), () => teletext && R.buildTelly(m));
     if (teletext) {
@@ -2015,23 +2059,12 @@
       tick();
     }
     if (!m) {
-      mount($("#gw-tools"), () => null);
       mount($("#gw-list"), () => panelPlaceholder());
       mount($("#gw-postponed"), () => null);
       return;
     }
-    const target = jumpWeek(m);
-    if (!state.openGw) {
-      state.openGw = new Set([...m.inPlay, m.currentGameweek].filter(Boolean).map(g => g.key));
-      if (!state.openGw.size && target) state.openGw.add(target.key);
-    }
-    mount($("#gw-tools"), () => m.gameweeks.length > 0 && h("div", { class: "gw-tools" },
-      target && h("button", { type: "button", class: "btn small", id: "gw-jump", "data-gw": "jump" }, `Jump to ${target.label}`),
-      h("button", { type: "button", class: "btn small", id: "gw-open-all", "data-gw": "open" }, "Open all"),
-      h("button", { type: "button", class: "btn small", id: "gw-close-all", "data-gw": "close" }, "Close all")));
-    mount($("#gw-list"), () => m.gameweeks.length
-      ? h("div", { class: "gw-list" }, m.gameweeks.map((gw, i) => buildGw(m, gw, i)))
-      : h("p", { class: "empty" }, "No gameweeks yet."));
+    if (!state.openGw) state.openGw = new Set([...m.inPlay, m.currentGameweek || m.gameweeks[m.gameweeks.length - 1]].filter(Boolean).map(g => g.key));
+    mount($("#gw-list"), () => m.gameweeks.length ? buildGwList(m) : h("p", { class: "empty" }, "No gameweeks yet."));
     mount($("#gw-postponed"), () => m.postponed.length > 0 && h("section", { class: "card postponed", "aria-labelledby": "pp-title" },
       h("h3", { id: "pp-title" }, "Postponed / unscheduled"),
       h("ul", { class: "fixture-list" }, m.postponed.map(f => h("li", {},
@@ -2046,27 +2079,6 @@
       if (details.open !== want) details.open = want;
     }
     syncPinball();
-  }
-  function onGwTools(e) {
-    const button = e.target.closest("[data-gw]");
-    const m = state.model;
-    if (!button || !m) return;
-    const action = button.dataset.gw;
-    if (action === "open") state.openGw = new Set(m.gameweeks.map(g => g.key));
-    else if (action === "close") state.openGw = new Set();
-    else {
-      const target = jumpWeek(m);
-      if (!target) return;
-      state.openGw.add(target.key);
-      syncGameweeks();
-      const summary = document.getElementById(`gws-${safeId(target.key)}`);
-      if (summary) {
-        summary.scrollIntoView({ block: "start", behavior: still() ? "auto" : "smooth" });
-        summary.focus({ preventScroll: true });
-      }
-      return;
-    }
-    syncGameweeks();
   }
 
   // ---------- 10. stats ----------
@@ -2135,17 +2147,37 @@
     const s = m.stats;
     if (!s.sampleSize && !s.headlines.length) return h("p", { class: "empty" }, "No stats yet. They appear after the first result.");
     const small = s.sampleSize < m.players.length * 4;
-    const headlines = s.headlines;
-    const pairs = s.pairs.filter(p => p.games > 0).sort((a, b) => b.sameResultPct - a.sameResultPct || b.sameScorePct - a.sameScorePct);
-    const block = (id, title, ...kids) => h("section", { class: "stats-block", "aria-labelledby": id }, h("h3", { id }, title), kids);
     return [
       small && h("p", { class: "alert info" }, icon("info"),
         h("span", {}, s.sampleSize ? `Small sample: ${plural(s.sampleSize, "scored pick")} so far.` : "Small sample: no results yet.")),
+      h("section", { class: "stats-block", "aria-labelledby": "st-players" }, h("h3", { id: "st-players" }, "Trump cards"), buildTrumps(m)),
+    ];
+  }
+
+  /** Headline ids, the most fun first. Anything not listed follows in the order logic.js gives it. */
+  const BEST_HEADLINES = ["goldfish", "kiss", "howler", "contrarian", "streak", "cold", "twins", "nbkweeks"];
+  const HEADLINES_SHOWN = 6;
+  function buildStatsMore(m) {
+    const s = m.stats;
+    if (!s.sampleSize && !s.headlines.length) return null;
+    const place = x => (BEST_HEADLINES.indexOf(x.id) + 1) || BEST_HEADLINES.length + 1;
+    // the same headline for several players is one card with a line each
+    const cards = new Map();
+    for (const x of s.headlines) {
+      if (cards.has(x.title)) cards.get(x.title).lines.push(x.text);
+      else cards.set(x.title, { ...x, lines: [x.text] });
+    }
+    const sorted = [...cards.values()].sort((a, b) => place(a) - place(b));
+    const headlines = state.allHeadlines ? sorted : sorted.slice(0, HEADLINES_SHOWN);
+    const block = (id, title, ...kids) => h("section", { class: "stats-block", "aria-labelledby": id }, h("h3", { id }, title), kids);
+    return [
       headlines.length > 0 && block("st-head", "Headlines",
         h("ul", { class: "headlines" }, headlines.map(x => h("li", { class: `card headline ${x.tone || ""}`.trim() },
           h("span", { class: "h-emoji", "aria-hidden": "true" }, x.emoji),
           h("span", { class: "h-title" }, x.title),
-          h("span", { class: "h-text" }, relabel(x.text)))))),
+          h("div", { class: "h-text" }, x.lines.map(text => h("p", {}, relabel(text))))))),
+        sorted.length > HEADLINES_SHOWN && h("button", { type: "button", class: "btn small", id: "all-headlines", "aria-expanded": String(!!state.allHeadlines) },
+          state.allHeadlines ? "Show fewer" : `Show all ${sorted.length}`)),
       block("st-clubs", "Club backing",
         h("div", { class: "card table-card" }, h("table", { class: "matrix" },
           h("caption", {}, "Share of confirmed picks backing each club to win."),
@@ -2156,20 +2188,55 @@
             return h("td", {}, h("b", {}, `${t.winPct}%`), h("span", { class: "of" }, `${t.win} of ${t.picks}`),
               h("span", { class: "meter", "aria-hidden": "true" }, h("i", { style: `width:${t.winPct}%` })));
           }))))))),
-      block("st-players", "Trump cards", buildTrumps(m)),
-      pairs.length > 0 && block("st-pairs", "Agreement",
-        h("div", { class: "card table-card" }, h("table", { class: "plain-table" },
-          h("caption", {}, "How often two players picked the same result or score."),
-          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Pair"), h("th", { scope: "col" }, "Same result"), h("th", { scope: "col" }, "Same score"))),
-          h("tbody", {}, pairs.map(p => h("tr", {}, h("th", { scope: "row" }, `${nameOf(p.a)} & ${nameOf(p.b)}`),
-            h("td", {}, `${p.sameResultPct}% (${p.sameResult} of ${p.games})`),
-            h("td", {}, `${p.sameScorePct}% (${p.sameScore} of ${p.games})`))))))),
     ];
   }
   function renderStats() {
     const m = state.model;
     mount($("#stats-body"), () => m ? buildStats(m) : panelPlaceholder());
     for (const el of $$("[data-more]", $("#stats-body"))) if (state.more.has(el.dataset.more)) el.open = true;
+    renderVersus(m);
+    mount($("#stats-more"), () => m && buildStatsMore(m));
+  }
+
+  /** The versus screen starts as you against the best of the rest, or the top two if there's no name on this phone. */
+  function versusPair(m) {
+    if (state.versus && state.versus.every(p => m.players.includes(p))) return state.versus;
+    const order = m.table.map(r => r.player);
+    const first = order.includes(state.player) ? state.player : order[0];
+    return [first, order.find(p => p !== first)];
+  }
+  function renderVersus(m) {
+    const box = $("#versus-body");
+    const on = !!m && m.players.length > 1 && m.stats.sampleSize > 0;
+    const changed = mount(box, () => on && R.buildVersus(m, versusPair(m)));
+    if (!on || !changed) return;
+    if (state.fought || still() || !versusWatch) R.settleVersus(box, m, versusPair(m));
+    else versusWatch.observe($(".vs-stage", box));
+  }
+  /** The first fight starts by itself when the ring comes into view. */
+  const versusWatch = "IntersectionObserver" in window && new IntersectionObserver(entries => {
+    if (!state.model || !entries.some(e => e.isIntersecting && e.target.isConnected)) return;
+    fight();
+  }, { threshold: .6 });
+  function fight() {
+    if (versusWatch) versusWatch.disconnect();
+    state.fought = true;
+    state.versus = versusPair(state.model);   // a new result mustn't swap the fighters
+    R.playVersus($("#versus-body"), state.model, state.versus);
+  }
+  function onVersusClick(e) {
+    const button = e.target.closest("[data-fighter], [data-fight]");
+    if (!button || !state.model) return;
+    if (button.dataset.fighter) {
+      const pair = versusPair(state.model).slice(), player = button.dataset.fighter;
+      if (pair.includes(player)) return;
+      pair[state.versusNext] = player;
+      state.versusNext = 1 - state.versusNext;
+      state.versus = pair;
+      state.fought = false;
+      keepFocus(() => renderVersus(state.model));
+    }
+    fight();
   }
 
   // ---------- 11. rules example, tabs, toasts, confetti ----------
@@ -2197,6 +2264,7 @@
     const tab = tabAvailable(name) ? name : "table";
     const changed = tab !== state.tab;
     state.tab = tab;
+    document.body.dataset.tab = tab;   // Predict hides the reminder to predict
     for (const t of TABS) {
       const on = t === tab;
       const button = $(`#tab-${t}`);
@@ -2327,7 +2395,11 @@
 
   function bind() {
     $("#panel-table").addEventListener("click", onTableClick);
-    $("#strip").addEventListener("click", e => { if (e.target.closest("#refresh-btn")) manualRefresh(); });
+    $("#strip").addEventListener("click", e => {
+      if (e.target.closest("#refresh-btn")) manualRefresh();
+      const nudge = e.target.closest("[data-predict]");
+      if (nudge) goPredict(nudge.dataset.predict);
+    });
     $("#load-error").addEventListener("click", e => { if (e.target.closest("#retry-btn")) retry(); });
 
     const who = $("#predict-who");
@@ -2360,7 +2432,6 @@
       if (button) button.focus();
     });
 
-    $("#gw-tools").addEventListener("click", onGwTools);
     $("#gw-view").addEventListener("click", e => {
       const view = e.target.closest("[data-view]");
       if (!view) return;
@@ -2369,6 +2440,12 @@
     });
     $("#gw-teletext").addEventListener("click", onTeletextKey);
     $("#stats-body").addEventListener("click", onTrumpClick);
+    $("#versus-body").addEventListener("click", onVersusClick);
+    $("#stats-more").addEventListener("click", e => {
+      if (!e.target.closest("#all-headlines")) return;
+      state.allHeadlines = !state.allHeadlines;
+      keepFocus(renderStats);
+    });
     $("#stats-body").addEventListener("toggle", e => {
       const player = e.target.dataset && e.target.dataset.more;
       if (player) state.more[e.target.open ? "add" : "delete"](player);

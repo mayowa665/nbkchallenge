@@ -13,6 +13,18 @@ On Table, **Wacky** switches the podium to an animated race. Season progress set
 how far along the track the cars are, and live points set their relative positions.
 **Replay** restarts the animation. **Podium** switches back without changing the standings.
 
+While games are on, and for about an hour after full time, a vidiprinter at the top of Table types out
+scores, points won or lost, and who's gone top or bottom. The table beside it is what you'd get if every
+game ended as it stands; the league table only counts finished games. Everyone's picks move up underneath it.
+
+The box at the top of every page has the next deadline and a small face per player, ticked once they've
+confirmed their picks. If the player remembered on this device hasn't, it reminds them.
+
+Gameweeks starts at the week being played, or the next one. Finished weeks are under **Earlier weeks**.
+
+On Stats, **Versus** replays two players' weeks as a fight. Winning a week by n points lands n hits, so
+whoever has more points always wins.
+
 On Predict, **Show predictions** displays confirmed and fun picks as soon as they're submitted,
 with a "3 back Ipswich · 1 draw" summary per game. After confirming, the entry form disappears;
 your scores are in **Show predictions**. Draft scores stay private. Once a deadline passes,
@@ -56,8 +68,8 @@ GitHub Pages (index.html + app.js + logic.js + retro.js): the table, rules, Pred
 - `scripts/gameweeks.py` turns the season's fixtures into gameweeks, deadlines and per-game locks.
 - `logic.js` is the rules engine (scoring, table, NBK, the last-submitter rule, stats). The page
   runs it on live data, so the table updates as soon as a result syncs.
-- `retro.js` draws the 90s views: the wacky race (Table), teletext (Gameweeks), pinball (Reveal) and
-  the vehicles on the trump cards (Stats). Each player's vehicle is set in `PLAYER_LOOK` in `app.js`.
+- `retro.js` draws the 90s views: the wacky race and the vidiprinter (Table), teletext (Gameweeks), pinball (Reveal),
+  the vehicles on the trump cards and the versus fight (Stats). Each player's vehicle is set in `PLAYER_LOOK` in `app.js`.
 - The database enforces the deadline: anything saved after it becomes a fun pick. It also turns a
   restricted player's deadline-day picks into fun picks (except on a quick turnaround).
 - While a gameweek is in play, the Table tab shows each game's live score against everyone's picks.

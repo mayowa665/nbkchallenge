@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const L = require("../logic.js");
-const { planRace, planBananas, planPinball, planTeletext } = require("../retro.js");
+const { planRace, planBananas, planPinball, planTeletext, planVidiprinter, planVersus } = require("../retro.js");
 
 const NAMES = { "Harris (NBK)": "NBK" };
 const PLAYERS = ["Mayowa", "Harris (NBK)", "Con", "Sam"];
@@ -98,4 +98,80 @@ test("bananas: you hit everyone behind you, but NBK's always backfire", () => {
   assert.deepEqual(planBananas(table, "Con"), { from: "Con", targets: ["Mayowa", "Harris (NBK)"], backfires: true });
   assert.equal(planBananas(table, null).from, "Harris (NBK)");
   for (const viewer of [null, "Sam"]) assert.equal(planBananas(rows([3, 3, 3, 3]), viewer), null);
+});
+
+const typed = plan => plan.lines.map(x => x.text);
+const points = rows => Object.fromEntries(rows.map(r => [r.player, r.points]));
+/** Game two is on: Queens Park Rangers v Arsenal. Mayowa has 0-0, NBK 1-1, Sam 0-2, and Con missed the week. */
+const playing = (home_score, away_score, now = "2027-04-04T12:00:00Z") => model({ status: "IN_PLAY", home_score, away_score }, now);
+
+test("vidiprinter: types the score, who it pays, and who goes top", () => {
+  const plan = planVidiprinter(playing(0, 0), {}, format);
+  assert.deepEqual(typed(plan), ["QUEENS PARK RANGERS 0 ARSENAL 0", "  MAYOWA +3 EXACT", "  NBK +1"]);
+  assert.deepEqual(points(plan.start), { Mayowa: 3, "Harris (NBK)": 1, Con: 0, Sam: 0 });
+  assert.deepEqual(points(plan.rows), { Mayowa: 6, "Harris (NBK)": 2, Con: 0, Sam: 0 });
+  assert.equal(plan.live, true);
+});
+
+test("vidiprinter: only types what's changed, and takes points back", () => {
+  const first = planVidiprinter(playing(0, 0), {}, format);
+  assert.deepEqual(typed(planVidiprinter(playing(0, 0), first.seen, format)), []);
+  const second = planVidiprinter(playing(0, 1), first.seen, format);
+  assert.deepEqual(typed(second), ["QUEENS PARK RANGERS 0 ARSENAL 1", "  MAYOWA -3", "  NBK -1", "  SAM +1", "  CON GOES BOTTOM"]);
+  assert.deepEqual(points(second.rows), { Mayowa: 3, "Harris (NBK)": 1, Con: 0, Sam: 1 });
+});
+
+test("vidiprinter: full time agrees with the league table, stays up a while, then goes", () => {
+  const first = planVidiprinter(playing(1, 1), {}, format);
+  const done = now => model({}, now);   // the same game, finished 1-1
+  const end = done("2027-04-04T13:30:00Z"), plan = planVidiprinter(end, first.seen, format);
+  assert.deepEqual(typed(plan), ["QUEENS PARK RANGERS 1 ARSENAL 1 FT"]);
+  assert.deepEqual(points(plan.rows), points(end.table));
+  assert.ok(plan.rows.every(r => r.live === 0));
+  assert.equal(plan.live, false);
+  // opened for the first time after full time: same table at the end
+  assert.deepEqual(points(planVidiprinter(end, {}, format).rows), points(end.table));
+  assert.equal(planVidiprinter(done("2027-04-04T14:31:00Z"), first.seen, format).games.length, 0);
+});
+
+test("vidiprinter: kick-off with no score yet, and big scores spelled out", () => {
+  assert.deepEqual(typed(planVidiprinter(playing(null, null), {}, format)), ["QUEENS PARK RANGERS V ARSENAL: KICK-OFF"]);
+  assert.equal(typed(planVidiprinter(playing(0, 7), {}, format))[0], "QUEENS PARK RANGERS 0 ARSENAL 7 (SEVEN)");
+});
+
+test("vidiprinter: says so when a joint leader pulls clear", () => {
+  const m = playing(2, 0);
+  const level = { ...m, table: m.table.map(r => ({ ...r, points: 5 })) };
+  assert.deepEqual(typed(planVidiprinter(level, {}, { ...format, live: (pick, f) => 0 })).filter(x => /TOP|BOTTOM/.test(x)), []);
+  const plan = planVidiprinter({ ...level, inPlay: playing(0, 0).inPlay }, {}, format);   // Mayowa +3, NBK +1
+  assert.ok(typed(plan).includes("  MAYOWA GOES TOP"));
+});
+
+test("vidiprinter: a game whose result never arrives doesn't stay live for days", () => {
+  const stuck = playing(0, 0), at = hours => ({ ...stuck, now: Date.parse(stuck.inPlay[0].fixtures.find(f => f.live).kickoffUtc) + hours * 3600000 });
+  assert.equal(planVidiprinter(at(5), {}, format).games.length, 1);
+  assert.equal(planVidiprinter(at(7), {}, format).games.length, 0);
+});
+
+test("versus: the fight always agrees with the league table", () => {
+  const m = model(), total = p => m.table.find(r => r.player === p).points;
+  for (const a of PLAYERS) for (const b of PLAYERS.filter(x => x !== a)) {
+    const plan = planVersus(m, a, b), gap = total(a) - total(b);
+    assert.equal(plan.winner, gap ? (gap > 0 ? 0 : 1) : null, `${a} v ${b}`);
+    assert.equal(plan.taken[1] - plan.taken[0], gap);
+  }
+});
+
+test("versus: endings, hits and the exact-score special", () => {
+  const weeks = (...scores) => ({ gameweeks: scores.map(([a, b, exact = {}], i) => ({ label: `Week ${i + 1}`, deadlinePassed: true, finishedCount: 1, points: { a, b }, exact: { a: 0, b: 0, ...exact } })) });
+  const play = (...scores) => planVersus(weeks(...scores), "a", "b");
+  assert.equal(play([2, 1], [0, 3]).headline, "K.O.!");
+  assert.equal(play([2, 1], [0, 3]).winner, 1);
+  assert.equal(play([2, 0], [1, 1]).headline, "Perfect!");
+  assert.equal(play([2, 1], [0, 1]).headline, "Double K.O.");
+  assert.equal(play([2, 2], [0, 0]).headline, "Time up!");
+  assert.deepEqual(play([2, 2], [0, 0]).down, [false, false]);
+  const [special, wrongWay] = play([4, 1, { a: 1 }], [1, 2, { a: 1 }]).rounds;
+  assert.ok(special.exact && special.hits === 3);
+  assert.equal(wrongWay.exact, false);   // an exact score in a week you lost isn't your special
 });
