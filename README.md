@@ -41,7 +41,7 @@ The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2
 
 ## How it works
 ```
-ESPN scoreboard (FA Cup, Carabao Cup)
+BBC Sport scores (FA Cup, Carabao Cup)
         │  GitHub Action every morning: scripts/find_cups.py
         ▼
 data/manual_fixtures.json (cups) + football-data.org (PL)
@@ -61,8 +61,9 @@ GitHub Pages (index.html + app.js + logic.js): the table, rules, Predict, Gamewe
 
 Cup ties are found automatically. Every morning a GitHub job looks for FA Cup and Carabao Cup games
 involving the four clubs and updates `data/manual_fixtures.json` with new ties, changed kick-offs and
-90-minute scores. The next sync puts each tie in its gameweek. Cup scores therefore appear the morning
-after the game, not live. You can still add or correct a tie by hand (see DEPLOYMENT.md).
+final 90-minute scores. The next sync puts each tie in its gameweek. While a cup game is on, the
+15-minute sync also fetches its score, so cup scores move live like league ones. You can still add or
+correct a tie by hand (see DEPLOYMENT.md).
 
 ## Local development
 ```powershell

@@ -23,6 +23,7 @@ if __package__ in (None, ""):
 
 from scripts import fetch_results
 from scripts import supabase_client as sb
+from scripts.find_cups import add_live_scores
 from scripts.gameweeks import LONDON, build_gameweeks, parse_utc, season_slug
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -209,6 +210,7 @@ def main() -> None:
     now = datetime.now(timezone.utc)
 
     pl_matches = fetch_results.fetch_competition_matches(config["football_data_competition"])
+    manual = add_live_scores(manual, {t.upper() for t in config["tracked_tlas"]}, now)
 
     season = config["season_label"]
     if args.dry_run:

@@ -490,7 +490,7 @@
   const INK = "#14221B";
   /** Avatar outlines (48x48). `fit` shrinks the face to sit inside the narrower shapes. */
   const SHAPES = {
-    circle: { body: '<circle class="body" cx="24" cy="24" r="20.5"/><path class="shine" d="M10.5 18.5a14.5 14.5 0 0 1 9-9.5"/>', fit: 1 },
+    circle: { body: '<circle class="body" cx="24" cy="24" r="20.5"/>', fit: 1 },
     square: { body: '<rect class="body" x="4.5" y="4.5" width="39" height="39" rx="10"/>', fit: 1 },
     hex: { body: '<path class="body" d="M24 2.5l18.6 10.75v21.5L24 45.5 5.4 34.75v-21.5z"/>', fit: 0.92 },
     diamond: { body: '<path class="body" d="M24 2.5L45.5 24 24 45.5 2.5 24z"/>', fit: 0.74 },
@@ -517,8 +517,6 @@
       '<path class="f m-wob ln" d="M16 32q2.7-3 5.3 0t5.4 0 5.3 0"/></g>';
   }
   const CROWN = '<path d="M3 17.5L1.5 5.5l7 5L14 2l5.5 8.5 7-5L25 17.5z" fill="#FFD23F" stroke="#14221B" stroke-width="2" stroke-linejoin="round"/>';
-  const POD = '<path d="M1.5 20Q50-7 98.5 20Q50 47 1.5 20z" fill="#3E8E2E" stroke="#14221B" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
-    '<path d="M9 20Q50 2 91 20Q50 38 9 20z" fill="#63B83F"/>';
 
   function luminance(hex) {
     const n = parseInt(String(hex).replace("#", ""), 16) || 0;
@@ -540,16 +538,6 @@
   };
   function token(player, mood) {
     return h("span", { class: "tok", "data-mood": mood || "ok", style: lookStyle(player), "aria-hidden": "true" }, face(player));
-  }
-  function podIcon(count) {
-    const n = Math.max(2, Math.min(4, count));
-    const r = n > 3 ? 3.6 : n > 2 ? 4.4 : 5.4;
-    let peas = "";
-    for (let i = 0; i < n; i++) {
-      const cx = 22 + (i - (n - 1) / 2) * (24 / n + 3);
-      peas += `<circle cx="${cx.toFixed(1)}" cy="12" r="${r}" fill="#A6E86B" stroke="#14221B" stroke-width="1.5"/>`;
-    }
-    return art("0 0 44 24", `<path d="M2 12Q22-5 42 12Q22 29 2 12z" fill="#3E8E2E" stroke="#14221B" stroke-width="2" stroke-linejoin="round"/>${peas}`);
   }
   function doorIcon(open) {
     return art("0 0 44 24", open
@@ -577,7 +565,6 @@
     Object.assign(scene, { key, el: $("#scene"), spots: {}, tokens: {}, plinths: {}, doors: [], cavs: [], shown: false });
     scene.signText = h("span");
     scene.sign = h("div", { class: "sc-sign" }, h("div", { class: "sc-sign-board" }, h("b", {}, "NBK ↓"), scene.signText));
-    scene.pod = h("div", { class: "sc-pod" }, art("0 0 100 40", POD, { preserveAspectRatio: "none" }));
     const kids = [h("div", { class: "sc-crowd" })];
     for (const player of m.players) {
       scene.plinths[player] = h("div", { class: "sc-plinth" }, h("div", { class: "sc-plinth-in" }, h("b"), h("small", {}, "pts")));
@@ -593,7 +580,6 @@
       scene.doors.push(h("div", { class: "sc-door", style: `--x:${i}` }, h("i", { class: "sc-flap l" }), h("i", { class: "sc-flap r" })));
       kids.push(scene.doors[i]);
     });
-    kids.push(scene.pod);
     for (const player of m.players) {
       scene.tokens[player] = h("span", { class: "sc-token tok", "data-mood": "ok" },
         face(player), art("0 0 28 20", CROWN, { class: "sc-crown" }), h("span", { class: "sc-pts" }), h("span", { class: "sc-move" }));
@@ -613,12 +599,10 @@
     const range = Math.max(1, high - Math.min(...standing));
     const items = {};
     const low = new Array(n).fill(false);
-    let podFrom = n, podSpan = 0;
     sorted.forEach((e, col) => {
       const down = !!(e.pit || e.stand);
       const height = down ? 0 : SC.block - Math.round((high - e.points) / range * (SC.block - SC.hMin));
       low[col] = down;
-      if (e.pit) { podFrom = Math.min(podFrom, col); podSpan++; }
       items[e.player] = {
         col, height, lift: e.pit ? SC.pit : SC.soil + height, pit: !!e.pit,
         door: e.pit ? "open" : e.stand ? "closed" : "none",
@@ -629,7 +613,6 @@
     const first = low.indexOf(true);
     return {
       n, items, low, signFrom: first < 0 ? n - 1 : first, signSpan: low.filter(Boolean).length,
-      podFrom: podSpan ? podFrom : n - 1, podSpan, pod: podSpan > 1,
     };
   }
   const finalEntry = r => ({ player: r.player, order: r.rank, points: r.points, pit: r.nbk, crown: r.crown, move: r.movement });
@@ -642,8 +625,6 @@
     const falling = fallers.includes(r.player);
     return { ...finalEntry(r), pit: r.nbk && !falling, stand: falling };
   }));
-  /** Mid-fall: final positions, but the pod doesn't appear around new arrivals until they land. */
-  const dropLayout = (final, mid) => ({ ...final, pod: mid.pod, podFrom: mid.podFrom, podSpan: mid.podSpan });
 
   function applyScene(lay, instant) {
     const el = scene.el;
@@ -677,9 +658,6 @@
     scene.sign.style.setProperty("--from", lay.signFrom);
     scene.sign.style.setProperty("--span", Math.max(1, lay.signSpan));
     flag(scene.sign, "data-off", lay.signSpan === 0);
-    scene.pod.style.setProperty("--from", lay.podFrom);
-    scene.pod.style.setProperty("--span", Math.max(1, lay.podSpan));
-    flag(el, "data-pod", lay.pod);
     if (instant) {
       void el.offsetWidth;
       el.classList.remove("no-anim");
@@ -687,7 +665,7 @@
   }
   const setMood = (player, mood) => { scene.tokens[player].dataset.mood = mood; };
 
-  // --- NBK animations: drop through the trap door, climb out, share the pod ---
+  // --- NBK animations: drop through the trap door, climb out ---
   const moment = { playing: false, timers: [], cancelWait: null, autoDone: false };
   const at = (ms, fn) => moment.timers.push(setTimeout(fn, ms));
   const nbkKey = m => `${m.nbkChange.fixtureId}:${m.nbkChange.current.slice().sort().join("|")}`;
@@ -768,7 +746,7 @@
   /**
    * Plays the latest NBK change: everyone starts where they were before the last result and
    * slides to where they are now; whoever escaped springs out of the hole, whoever is newly NBK
-   * drops through the trap door, tied players share the pod. `auto` marks the one-off automatic play.
+   * drops through the trap door. `auto` marks the one-off automatic play.
    */
   function startMoment(auto) {
     const first = state.model;
@@ -806,7 +784,7 @@
           scene.spots[p].classList.remove("wobble");
           scene.spots[p].classList.add("falling");
         }
-        applyScene(dropLayout(final, mid));
+        applyScene(final);
         for (const p of fallers) setMood(p, "shock");
       });
       at(drop + 800, () => {
@@ -856,8 +834,8 @@
         h("span", { class: "sr-only" }, `${f.label}: ${plural(f.points, "point")}`))));
   }
 
-  function nbkBadge(count) {
-    return h("span", { class: "nbk-badge" }, count > 1 ? podIcon(count) : doorIcon(true), "NBK");
+  function nbkBadge() {
+    return h("span", { class: "nbk-badge" }, doorIcon(true), "NBK");
   }
 
   function colHead(cls, short, long) {
@@ -869,7 +847,6 @@
   function buildClassic(m, mode) {
     const prev = mode === "previous";
     const rows = prev ? m.table.slice().sort((a, b) => a.previousRank - b.previousRank || a.player.localeCompare(b.player)) : m.table;
-    const nbkCount = rows.filter(r => prev ? r.wasNbk : r.nbk).length;
     return h("table", { class: "lt", role: "table" },
       h("caption", { class: "sr-only" }, "League table"),
       h("thead", { role: "rowgroup" }, h("tr", { role: "row" },
@@ -884,7 +861,7 @@
             token(r.player, isNbk ? "sad" : "ok"),
             h("span", { class: "c-name-main" },
               h("span", { class: "pname" }, nameOf(r.player)),
-              isNbk ? nbkBadge(nbkCount) : (prev ? r.wasCrowned : r.crown) && crownMark())),
+              isNbk ? nbkBadge() : (prev ? r.wasCrowned : r.crown) && crownMark())),
           h("td", { role: "cell", class: "c-pts" }, prev ? r.previousPoints : r.points),
           h("td", { role: "cell", class: "c-ex" }, r.exact),
           h("td", { role: "cell", class: "c-res" }, r.results),
@@ -925,20 +902,19 @@
     const show = on && state.alternate;
     const btn = $("#alt-toggle");
     btn.hidden = !on;
-    btn.textContent = show ? "Show table" : "Show alternate";
+    btn.textContent = show ? "Show Table" : "Show Alternate";
     btn.setAttribute("aria-pressed", String(show));
     $("#alternate-body").hidden = !show;
     $("#table-grid").hidden = show;
     mount($("#alternate-body"), () => {
       if (!on) return null;
-      const bottom = m.funTable.filter(r => r.nbk).length;
       return h("div", { class: "card table-card" }, h("table", { class: "plain-table" },
         h("caption", { class: "sr-only" }, "Alternate table"),
         h("thead", {}, h("tr", {}, colHead("c-rank", "#", "Position"), h("th", { scope: "col" }, "Player"), h("th", { scope: "col" }, "Pts"), h("th", { scope: "col" }, "vs table"))),
         h("tbody", {}, m.funTable.map(r => h("tr", {},
           h("td", {}, r.rank),
           h("th", { scope: "row" }, h("span", { class: "who-cell" },
-            token(r.player, r.nbk ? "sad" : "ok"), nameOf(r.player), r.nbk ? nbkBadge(bottom) : r.crown && crownMark())),
+            token(r.player, r.nbk ? "sad" : "ok"), nameOf(r.player), r.nbk ? nbkBadge() : r.crown && crownMark())),
           h("td", {}, r.points),
           h("td", {}, r.delta > 0 ? `+${r.delta}` : String(r.delta)))))));
     });
@@ -1845,15 +1821,16 @@
     playReveal(box && $(".reveal-list", box));
   }
   function buildGrid(m, gw, predictionsOnly = false) {
+    const uncounted = p => ["void", "missed"].includes(gw.compliance[p].state);
     return h("div", { class: "grid-wrap" }, h("table", { class: "grid" },
       h("caption", { class: "sr-only" }, `${gw.label}: ${predictionsOnly ? "predictions" : "everyone's picks and points"}`),
       h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Fixture"), h("th", { scope: "col", class: "gx-score" }, "Score"), m.players.map(p => h("th", { scope: "col" }, token(p, "ok"), nameOf(p))))),
       h("tbody", {}, gw.fixtures.map(f => h("tr", {}, fixtureHead(f, splitText(m, f)), scoreCell(f), m.players.map(p => h("td", {},
         predictionsOnly ? predictionCell(f.picks[p]) : pickCell(f, p, m.season.scoring)))))),
-      !predictionsOnly && h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Week total"), h("td", {}), m.players.map(p => {
-        const how = gw.compliance[p].state;
-        return h("td", {}, h("b", {}, gw.points[p]), (how === "void" || how === "missed") && h("span", { class: "cell-note" }, how));
-      })))));
+      !predictionsOnly && h("tfoot", {},
+        h("tr", {}, h("th", { scope: "row" }, "Week total"), h("td", {}), m.players.map(p => h("td", {}, h("b", {}, gw.points[p])))),
+        m.players.some(uncounted) && h("tr", { class: "grid-tags" }, h("th", { scope: "row" }, h("span", { class: "sr-only" }, "Not counted")), h("td", {}),
+          m.players.map(p => h("td", {}, uncounted(p) && h("span", { class: "cell-note" }, gw.compliance[p].state)))))));
   }
 
   function buildGwNotes(m, gw) {
@@ -1881,7 +1858,7 @@
         !gw.deadlinePassed && ["·", h("span", { class: "countdown", "data-countdown": toMs(gw.deadlineUtc) })]),
       restricted && h("p", {}, icon("ban"), h("strong", {}, "Can't go last:"), restricted),
       gw.deadlinePassed && h("p", {}, icon("hourglass"), h("strong", {}, "Last to submit:"),
-        last.length ? listNames(last) : "none recorded", last.length && next ? `(can't go last in ${next.label})` : null));
+        last.length ? listNames(last) : "none recorded", last.length && next ? ` (can't go last in ${next.label})` : null));
 
     if (gw.deadlinePassed) {
       return [meta, buildGrid(m, gw), buildReveal(m, gw), buildGwNotes(m, gw),
@@ -1985,7 +1962,7 @@
     return h("li", { class: "card pcard" },
       h("div", { class: "pcard-head" },
         token(row.player, "ok"),
-        h("div", {}, h("h4", {}, nameOf(row.player)), h("p", { class: "who-cell" }, plural(row.points, "pt"), row.nbk ? nbkBadge(m.nbkChange.current.length) : row.crown && crownMark()))),
+        h("div", {}, h("h4", {}, nameOf(row.player)), h("p", { class: "who-cell" }, plural(row.points, "pt"), row.nbk ? nbkBadge() : row.crown && crownMark()))),
       h("dl", {},
         pair("Correct result", s.finishedPicks ? `${s.accuracyPct}% (${s.correctResults} of ${s.finishedPicks})` : dash),
         pair("Exact scores", s.exact),

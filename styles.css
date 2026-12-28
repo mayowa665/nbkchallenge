@@ -218,7 +218,6 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .tok { display: inline-block; width: 44px; height: 44px; flex: none; position: relative; }
 .face { display: block; width: 100%; height: 100%; overflow: visible; }
 .face .body { fill: var(--tok, #CFC9BA); stroke: var(--tok-edge); stroke-width: 3; stroke-linejoin: round; }
-.face .shine { fill: none; stroke: rgba(255, 255, 255, .7); stroke-width: 3; stroke-linecap: round; }
 .face .f { display: none; }
 .face .ln { fill: none; stroke: var(--face-ink, var(--tok-ink, var(--sink))); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 .face .fl { fill: var(--face-ink, var(--tok-ink, var(--sink))); }
@@ -399,14 +398,6 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 }
 .sc-sign-board b { display: block; font-weight: 800; font-size: .82rem; line-height: 1.15; letter-spacing: .05em; }
 .sc-sign-board span { display: block; font-weight: 700; font-size: .62rem; line-height: 1.2; }
-
-.sc-pod {
-  position: absolute; z-index: 5; bottom: 17px; height: 64px; opacity: 0; transform: scale(.55); pointer-events: none;
-  left: calc(var(--from) / var(--n) * 100% + 5px); width: calc(var(--span) / var(--n) * 100% - 10px);
-  transition: opacity .25s, transform .5s cubic-bezier(.3, 1.6, .5, 1);
-}
-.sc-pod svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.scene[data-pod] .sc-pod { opacity: 1; transform: none; }
 
 .sc-spot {
   position: absolute; z-index: 6; left: 0; bottom: 0; width: calc(100% / var(--n)); pointer-events: none;
@@ -666,6 +657,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .grid tbody th { text-align: left; font-weight: 600; min-width: 6.6rem; padding-left: 0; }
 .grid tfoot th, .grid tfoot td { border-bottom: 0; border-top: 2px solid var(--edge); font-weight: 800; }
 .grid tfoot th { text-align: left; }
+.grid tfoot .grid-tags th, .grid tfoot .grid-tags td { border-top: 0; padding-top: 0; }
 .grid tfoot td b { font-weight: 800; font-size: 1.2rem; line-height: 1; display: block; }
 .gx { display: grid; line-height: 1.25; }
 .grid .gx-score { padding: .45rem .3rem; }

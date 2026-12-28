@@ -1,8 +1,8 @@
 # Deployment and admin
 
 This uses the existing services: **Supabase** (the data), **GitHub** (the page, the sync job and the
-morning cup job), **football-data.org** (Premier League fixtures and live scores) and **ESPN's public
-scoreboard** (cup ties, no key needed).
+morning cup job), **football-data.org** (Premier League fixtures and live scores) and **BBC Sport's
+scores feed** (cup ties and live cup scores, no key needed).
 
 ## Switching over from the World Cup game (one-off)
 1. **Supabase → SQL Editor → New query**: paste all of `supabase/schema.sql` and press **Run**.
@@ -24,8 +24,10 @@ scoreboard** (cup ties, no key needed).
 - Every 15 minutes the sync fetches the Premier League season, adds `data/manual_fixtures.json`,
   works out the gameweeks and deadlines, and writes fixtures, live scores and results to Supabase.
 - Every morning (about 06:12 UTC) **Find cup ties** looks for FA Cup and Carabao Cup games involving
-  the four clubs and commits any new ties, changed kick-offs and 90-minute scores to
+  the four clubs and commits any new ties, changed kick-offs and final 90-minute scores to
   `data/manual_fixtures.json`.
+- While a cup game is on, the 15-minute sync fetches its score too. If BBC's feed is down, the sync
+  carries on without it and keeps the last score.
 - The page reloads the data every minute, so the table moves after every finished game.
 - If the repository has had no commits for 45 days, the sync makes an empty commit. Without it,
   GitHub would stop running the schedule after 60 days.
@@ -43,8 +45,8 @@ These are automatic. To check for new ties straight away, use **Actions → Find
 workflow** (tick *dry run* to see the changes without saving them).
 
 The job **fails on purpose** when a tie needs a person, so GitHub emails you. Everything else it
-found is still saved. The warning on the run's page says which tie and why, for example a 90-minute
-score that isn't clear after extra time. It never changes a tie that's already `FINISHED`, so a score
+found is still saved. The warning on the run's page says which tie and why, for example a finished
+game the feed still shows in play. It never changes a tie that's already `FINISHED`, so a score
 you correct stays corrected. To stop it touching a tie at all, add `"_by_hand": true` to that entry.
 
 To add a tie yourself, edit `data/manual_fixtures.json`. Only add ties involving the four clubs, and
@@ -84,7 +86,7 @@ rather than the database if those weeks need changing.
 - **Sync fails on "Sync to Supabase"**: check the secrets are spelled exactly as above and that
   `schema.sql` has been run.
 - **"Find cup ties" fails**: if the log ends with "need checking by hand", see *Cup ties* above. Any
-  other error means the ESPN feed was down or has changed. Nothing is lost: ties can still be
+  other error means BBC's feed was down or has changed. Nothing is lost: ties can still be
   entered by hand, and the job tries again the next morning.
 - **"No fixtures found … refusing to touch Supabase"**: football-data returned nothing for the
   tracked clubs. Check `data/competition.json` and the API key.

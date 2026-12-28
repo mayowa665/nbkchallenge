@@ -1,7 +1,7 @@
 {
   "_README": "FA Cup and Carabao Cup ties involving the tracked clubs that kick off within the dates in competition.json. A GitHub job (Find cup ties) updates this file every morning, so you only need to edit it to add or correct something yourself. Premier League fixtures are automatic.",
   "_how_to": [
-    "The morning job never changes a tie that is FINISHED, or one with \"_by_hand\": true. \"_espn\" links a tie to the feed: leave it alone.",
+    "The morning job never changes a tie that is FINISHED, or one with \"_by_hand\": true. \"_bbc\" links a tie to the feed: leave it alone.",
     "Before kickoff: enter the confirmed kickoff in UTC, set status to SCHEDULED and both scores to null.",
     "Give the tracked club's 3-letter code in home_tla/away_tla (ARS, MUN, TOT, BRE); use null for clubs you don't know the code for.",
     "After the game: update the same entry to FINISHED and fill in the 90-minute score (ignore extra time and penalties: a draw after 90 minutes is a draw).",
@@ -33,7 +33,7 @@
       "status": "SCHEDULED",
       "home_score": null,
       "away_score": null,
-      "_espn": "401939126"
+      "_bbc": "s-bo9k2qmcn7e5enniva0b5wf84"
     },
     {
       "id": 9262702,
@@ -47,7 +47,7 @@
       "status": "SCHEDULED",
       "home_score": null,
       "away_score": null,
-      "_espn": "401938982"
+      "_bbc": "s-8sqbu3mlco8mcmvc99j8wo00k"
     },
     {
       "id": 9262703,
@@ -61,7 +61,7 @@
       "status": "SCHEDULED",
       "home_score": null,
       "away_score": null,
-      "_espn": "401938984"
+      "_bbc": "s-6q4y40iij5mxxe6bnj6s3ktn8"
     },
     {
       "id": 9262704,
@@ -75,7 +75,7 @@
       "status": "SCHEDULED",
       "home_score": null,
       "away_score": null,
-      "_espn": "401938986"
+      "_bbc": "s-tvw43uhx0mpsqzbn1gihha1g"
     }
   ]
 }
