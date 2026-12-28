@@ -552,7 +552,7 @@
     return h("span", { class: "tok", "data-mood": mood || "ok", style: lookStyle(player), "aria-hidden": "true" }, face(player));
   }
   const R = window.NBKRetro && window.NBKRetro({
-    h, art, faceMarkup, lookOf, lookStyle, nameOf, still,
+    h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still,
     format: {
       name: nameOf, when: fmtDateTime,
       live: (pick, f) => L.pointsFor([pick.home, pick.away], [Number(f.homeScore), Number(f.awayScore)], state.model.season.scoring),
@@ -945,7 +945,7 @@
     const box = $("#wacky-track");
     clearTimeout(state.bananas);
     R.driveIn(box).then(() => {
-      state.bananas = setTimeout(() => { if (state.wacky && !box.hidden && state.tab === "table") R.dropBananas(box); }, 500);
+      state.bananas = setTimeout(() => { if (state.wacky && !box.hidden && state.tab === "table" && !$(".race-skin", box)) R.dropBananas(box, window.NBKRetro.planBananas(state.model.table)); }, 500);
     }, () => {});   // restarted or reduced motion: nothing to follow up
   }
 
@@ -961,7 +961,7 @@
     $("#table-actions").hidden = !m;
     $("#table-view").hidden = !m || !!state.alternate;
     pressed("#table-view", state.wacky ? "wacky" : "podium");
-    if (m && state.wacky) flipMount($("#wacky-track"), () => R.buildRace(m));
+    if (m && state.wacky) flipMount($("#wacky-track"), () => R.buildRace(m, state.player));
     if (!m) {
       mount($("#live-slot"), () => null);
       mount($("#classic"), () => state.status === "error"
@@ -1721,7 +1721,7 @@
   function scoreCell(f) {
     const scored = f.homeScore != null && f.awayScore != null;
     return h("td", { class: "gx-score" + (f.live ? " live" : "") },
-      scored ? [h("b", {}, f.homeScore), h("b", {}, f.awayScore)] : h("span", { "aria-label": "Not played" }, "–"));
+      scored ? h("b", {}, scoreText(f.homeScore, f.awayScore)) : h("span", { "aria-label": "Not played" }, "–"));
   }
 
   function pickCell(f, player, scoring) {
@@ -2228,7 +2228,13 @@
       if (state.wacky) startRace();
       return;
     }
-    if (e.target.closest("[data-banana]")) { R.dropBananas($("#wacky-track")); return; }
+    const banana = e.target.closest("[data-banana]");
+    if (banana) {
+      const plan = window.NBKRetro.planBananas(state.model.table, state.player);
+      if (plan && plan.backfires) R.backfire($("#wacky-track"), plan, banana.dataset.banana);
+      else R.dropBananas($("#wacky-track"), plan);
+      return;
+    }
     if (e.target.closest("#nbk-action")) {
       if (state.wacky) startRace();
       else if (moment.playing) stopMoment(true);

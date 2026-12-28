@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const L = require("../logic.js");
-const { planRace, planPinball, planTeletext } = require("../retro.js");
+const { planRace, planBananas, planPinball, planTeletext } = require("../retro.js");
 
 const NAMES = { "Harris (NBK)": "NBK" };
 const PLAYERS = ["Mayowa", "Harris (NBK)", "Con", "Sam"];
@@ -88,4 +88,14 @@ test("race: level players sit level, more points is further on, and nobody leads
   assert.ok(wide.Mayowa.left - wide.Sam.left > close["Harris (NBK)"].left - close.Con.left);
   for (const plan of [close, wide]) for (const x of Object.values(plan)) assert.ok(x.left >= 2 && x.left <= 48);
   assert.ok(Object.values(planRace(rows([3, 3, 3, 3]))).every(x => !x.leader));
+});
+
+test("bananas: you hit everyone behind you, but NBK's always backfire", () => {
+  const rows = points => points.map((p, i) => ({ player: PLAYERS[i], points: p, nbk: p === Math.min(...points) }));
+  const table = rows([5, 8, 4, 4]);
+  assert.deepEqual(planBananas(table, "Harris (NBK)"), { from: "Harris (NBK)", targets: ["Mayowa", "Con", "Sam"], backfires: false });
+  assert.deepEqual(planBananas(table, "Mayowa"), { from: "Mayowa", targets: ["Con", "Sam"], backfires: false });
+  assert.deepEqual(planBananas(table, "Con"), { from: "Con", targets: ["Mayowa", "Harris (NBK)"], backfires: true });
+  assert.equal(planBananas(table, null).from, "Harris (NBK)");
+  for (const viewer of [null, "Sam"]) assert.equal(planBananas(rows([3, 3, 3, 3]), viewer), null);
 });

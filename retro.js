@@ -22,6 +22,22 @@
     }]));
   }
 
+  /**
+   * What the banana button does for whoever is using this phone. Not NBK: you drop them on everyone
+   * behind you. NBK: you may only aim at someone who isn't, and it backfires. No name chosen on this
+   * phone: the leader drops them. Null when there's nobody to aim at.
+   */
+  function planBananas(table, viewer) {
+    const me = table.find(r => r.player === viewer);
+    if (me && me.nbk) {
+      const targets = table.filter(r => !r.nbk).map(r => r.player);
+      return targets.length ? { from: viewer, targets, backfires: true } : null;
+    }
+    const from = me || table.reduce((a, b) => (b.points > a.points ? b : a));
+    const targets = table.filter(r => r.points < from.points).map(r => r.player);
+    return targets.length ? { from: from.player, targets, backfires: false } : null;
+  }
+
   /** The ball's route through a gameweek: per finished game, who gets a bumper hit and how many. */
   function planPinball(m, gw) {
     const games = gw.fixtures.filter(f => f.finished).map(f => ({
@@ -102,10 +118,10 @@
     return lines;
   }
 
-  if (typeof module !== "undefined" && module.exports) { module.exports = { planRace, planPinball, planTeletext }; return; }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { planRace, planBananas, planPinball, planTeletext }; return; }
 
   // ---------- drawing ----------
-  window.NBKRetro = function ({ h, art, faceMarkup, lookOf, lookStyle, nameOf, still, format }) {
+  window.NBKRetro = function ({ h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still, format }) {
     const faceIn = (player, mood, x, y, scale) => {
       const look = lookOf(player);
       return `<g data-mood="${mood}" transform="translate(${x} ${y}) scale(${scale})" style="${lookStyle(player)}${look.faceInk ? `;--face-ink:${look.faceInk}` : ""}"><g class="face">${faceMarkup(look)}</g></g>`;
@@ -133,18 +149,21 @@
     root.setProperty("--race-far", tile(600, 110, `<path d="M0 110V72h60l14-40h96l16 40h70l10-20h64l12 20h50l20-60h84l18 60h86v38z" fill="#F2A65A"/><path d="M170 32l16 40v38h-40V32zM496 12l18 60v38h-46V12z" fill="#DD8646"/>`));
     root.setProperty("--race-near", tile(400, 84, `<path d="M0 84V60q60-34 130-10t130-6 140 16v24z" fill="#E2683A"/><g fill="#1F7A55"><rect x="78" y="8" width="13" height="52" rx="6.5"/><path d="M62 22v9q0 10 12 10h7v-7h-5q-6 0-6-5v-7zM108 16v11q0 10-12 10h-7v-7h5q6 0 6-5v-9z"/><rect x="300" y="26" width="11" height="38" rx="5"/></g>`));
 
-    function buildRace(m) {
-      const plan = planRace(m.table);
+    function buildRace(m, viewer) {
+      const plan = planRace(m.table), bananas = planBananas(m.table, viewer);
       return h("div", { class: "race", style: `--n:${m.players.length}` },
         h("div", { class: "race-bg", "aria-hidden": "true" },
           h("i", { class: "race-sun" }), h("i", { class: "race-layer far" }), h("i", { class: "race-layer near" }), h("i", { class: "race-road" }), h("i", { class: "race-layer dash" })),
         h("ul", { class: "race-cars", "aria-label": "Wacky race standings" }, m.players.map((player, i) => {
           const row = m.table.find(r => r.player === player);
-          return h("li", { class: "race-car", "data-flip": player, "data-leader": plan[player].leader, style: `left:${plan[player].left}%;--i:${i}` },
+          return h("li", { class: "race-car", "data-flip": player, style: `left:${plan[player].left}%;--i:${i}` },
             car(player, row.nbk ? "sad" : "ok"),
             h("span", { class: "race-tag" }, `${nameOf(player)} ${row.points}`, h("span", { class: "sr-only" }, row.points === 1 ? " point" : " points"), row.nbk && h("b", {}, " NBK")));
         })),
-        Object.values(plan).some(p => p.leader) && h("button", { type: "button", class: "btn small race-banana", "data-banana": true }, "Drop a banana"));
+        bananas && !still() && (bananas.backfires
+          ? h("div", { class: "race-banana aim", role: "group", "aria-label": "Drop a banana on" }, h("span", { "aria-hidden": "true" }, "Drop a banana on"),
+            bananas.targets.map(p => h("button", { type: "button", "data-banana": p, "aria-label": nameOf(p) }, token(p, "ok"))))
+          : h("button", { type: "button", class: "btn small race-banana", "data-banana": "" }, "Drop a banana")));
     }
 
     /** Everyone drives in from the left. Resolves once they've all arrived; rejects if it's restarted. */
@@ -161,27 +180,78 @@
       }));
     }
 
-    /** The leader drops one banana per chaser, and each chaser spins. */
-    function dropBananas(box) {
-      const cars = [...box.querySelectorAll(".race-car")], leader = cars.find(el => el.hasAttribute("data-leader"));
-      if (still() || !leader || box.querySelector(".race-skin")) return;
-      cars.filter(el => !el.hasAttribute("data-leader")).forEach((el, i) => {
-        const skin = h("i", { class: "race-skin", "aria-hidden": "true" }, art("0 0 34 24", `<path d="M17 3q2 9 14 15-9 5-14-3-5 8-14 3 12-6 14-15z" fill="#FFE14D" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>`));
-        const to = el.offsetLeft + el.offsetWidth * .7;
-        skin.style.left = `${to}px`;
-        skin.style.top = `${el.offsetTop + el.offsetHeight - 24}px`;
-        el.parentElement.append(skin);
-        const slide = skin.animate([{ transform: `translateX(${leader.offsetLeft - to}px)` }, { transform: "none" }], { duration: 950, delay: i * 160, fill: "backwards" });
-        slide.onfinish = () => {
-          skin.remove();
-          const body = el.querySelector(".car");
-          if (body) body.animate([
-            { transform: "none" }, { transform: "translateY(-30px) rotate(-200deg)", offset: .35 },
-            { transform: "translateY(-8px) rotate(-390deg)", offset: .75 }, { transform: "rotate(-360deg)" },
-          ], { duration: 900, easing: "ease-out" });
-        };
+    const carOf = (box, player) => [...box.querySelectorAll(".race-car")].find(el => el.dataset.flip === player);
+    const laneY = el => el.offsetTop + el.offsetHeight - 24;
+    function peel(box, x, y) {
+      const skin = h("i", { class: "race-skin", "aria-hidden": "true" }, art("0 0 34 24", `<path d="M17 3q2 9 14 15-9 5-14-3-5 8-14 3 12-6 14-15z" fill="#FFE14D" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>`));
+      skin.style.left = `${x}px`;
+      skin.style.top = `${y}px`;
+      box.querySelector(".race-cars").append(skin);
+      return skin;
+    }
+    /** A new throw takes over: cars still driving in arrive, and any banana in flight is gone. */
+    function clearRoad(box) {
+      for (const el of box.querySelectorAll(".race-car")) for (const a of el.getAnimations()) a.finish();
+      for (const el of box.querySelectorAll(".race-skin")) { for (const a of el.getAnimations()) a.cancel(); el.remove(); }
+    }
+    const SPIN = [
+      { transform: "none" }, { transform: "translateY(-30px) rotate(-200deg)", offset: .35 },
+      { transform: "translateY(-8px) rotate(-390deg)", offset: .75 }, { transform: "rotate(-360deg)" },
+    ];
+    const spin = el => el.querySelector(".car").animate(SPIN, { duration: 900, easing: "ease-out" });
+
+    /** One banana per target, and each target spins. */
+    function dropBananas(box, plan) {
+      const from = plan && carOf(box, plan.from);
+      if (!from || still()) return;
+      clearRoad(box);
+      plan.targets.map(p => carOf(box, p)).filter(Boolean).forEach((el, i) => {
+        const to = el.offsetLeft + el.offsetWidth * .7, skin = peel(box, to, laneY(el));
+        const slide = skin.animate([{ transform: `translateX(${from.offsetLeft - to}px)` }, { transform: "none" }], { duration: 950, delay: i * 160, fill: "backwards" });
+        slide.onfinish = () => { skin.remove(); spin(el); };
         slide.oncancel = () => skin.remove();
       });
+    }
+
+    /** NBK's go: the target hops over it, it bounces into NBK's own lane, and NBK is knocked back. */
+    async function backfire(box, plan, target) {
+      const me = carOf(box, plan.from), them = carOf(box, target);
+      if (!me || !them || still()) return;
+      clearRoad(box);
+      const ahead = { x: Math.min(them.offsetLeft + them.offsetWidth + 14, box.clientWidth - 40), y: laneY(them) };
+      const mine = { x: me.offsetLeft + me.offsetWidth * .8, y: laneY(me) };
+      const skin = peel(box, ahead.x, ahead.y);
+      const hop = (x, y, up, turn) => `translate(${x}px, ${y - up}px) rotate(${turn}deg)`;
+      try {
+        // thrown from NBK's car, over the top, to land just in front of the target
+        const dx = mine.x - ahead.x, dy = mine.y - ahead.y;
+        await skin.animate([
+          { transform: hop(dx, dy, 0, 0), easing: "ease-out" },
+          { transform: hop(dx / 2, dy / 2, 70, 200), easing: "ease-in", offset: .5 },
+          { transform: "none" },
+        ], { duration: 800 }).finished;
+        // the target drives up and jumps it, while the banana slides underneath
+        them.querySelector(".car").animate([
+          { transform: "none", easing: "ease-out" }, { transform: "translate(12px, -46px) rotate(-10deg)", easing: "ease-in", offset: .5 }, { transform: "none" },
+        ], { duration: 720 });
+        await skin.animate([{ transform: "none" }, { transform: `translateX(${them.offsetLeft - ahead.x}px)` }], { duration: 620, fill: "forwards" }).finished;
+        // and bounces into NBK's lane
+        const back = them.offsetLeft - ahead.x;
+        await skin.animate([
+          { transform: hop(back, 0, 0, 0), easing: "ease-out" },
+          { transform: hop((back + dx) / 2, dy / 2, 34, -180), easing: "ease-in", offset: .5 },
+          { transform: hop(dx, dy, 0, -360) },
+        ], { duration: 560, fill: "forwards" }).finished;
+        skin.remove();
+        // knocked back, a moment to feel it, then back to where the points put them
+        const push = -Math.min(80, me.offsetLeft + 36);
+        spin(me);
+        me.animate([
+          { transform: "none", easing: "cubic-bezier(.1, .7, .3, 1)" }, { transform: `translateX(${push}px)`, offset: .3 },
+          { transform: `translateX(${push}px)`, offset: .62, easing: "ease-in-out" }, { transform: "none" },
+        ], { duration: 2900 });
+      } catch (_) { /* the race was rebuilt or replayed part-way */ }
+      skin.remove();
     }
 
     // --- teletext ---
@@ -198,7 +268,7 @@
           h("div", { class: "tt-line" }, `P${n}   NBKFAX `, h("span", { class: "tt-num", "data-n": n }, n), "  ", h("span", { "data-clock": true, "aria-hidden": "true" })),
           planTeletext(m, page, format).map(parts => h("div", { class: `tt-line${parts[0][0] === "title" ? " title" : ""}` },
             parts[0][0] === "title" ? h("h3", {}, parts[0][1]) : parts.map(([cls, text]) => cls ? h("span", { class: cls }, text) : text))))),
-        h("div", { class: "tt-keys" }, key("back", "Back", page <= 1), key("next", "Next", page >= LAST(m)), key("latest", "Latest"), key("table", "Table")));
+        h("div", { class: "tt-keys" }, key("previous", "Previous", page <= 1), key("next", "Next", page >= LAST(m)), key("latest", "Latest"), key("table", "Table")));
     }
     /** The page number spins, as it did, then the new page appears. */
     let spinning;
@@ -337,6 +407,7 @@
       cab.__run = null;
     }
 
-    return { car, carName, buildRace, driveIn, dropBananas, buildTeletext, latestPage, spinPage, buildPinball, readyPinball, playPinball };
+    return { car, carName, buildRace, driveIn, dropBananas, backfire, buildTeletext, latestPage, spinPage, buildPinball, readyPinball, playPinball };
   };
+  window.NBKRetro.planBananas = planBananas;
 })();
