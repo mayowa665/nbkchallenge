@@ -746,7 +746,7 @@ td.gx-score.live b { color: var(--bad-fg); }
 .tv { width: 100%; max-width: 560px; margin-inline: auto; padding: 12px; border: 2px solid var(--sink); border-radius: 22px; background: #2C2A2E; box-shadow: 4px 4px 0 var(--shadow); }
 .tv-screen { padding: 12px 8px; border-radius: 12px; background: #000; }
 .tv-screen { container-type: inline-size; }
-.tt { min-height: 19em; font: 400 calc(100cqw / 16.1) / 1 VT323, ui-monospace, Menlo, monospace; color: #fff; overflow: hidden; font-variant-ligatures: none; }
+.tt { font: 400 calc(100cqw / 16.1) / 1 VT323, ui-monospace, Menlo, monospace; color: #fff; overflow: hidden; font-variant-ligatures: none; }
 .tt-line { white-space: pre; min-height: 1em; }
 .tt-line.title { height: 1.9em; background: #0000E6; }
 .panel .tt h3 { font: inherit; color: #FF0; transform: scaleY(1.9); transform-origin: top; }

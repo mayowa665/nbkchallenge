@@ -118,7 +118,10 @@
     return lines;
   }
 
-  if (typeof module !== "undefined" && module.exports) { module.exports = { planRace, planBananas, planPinball, planTeletext }; return; }
+  /** Lines on the longest page, header included, so every page can be the same height. */
+  const teletextLines = (m, t) => 1 + Math.max(...Array.from({ length: m.gameweeks.length + 1 }, (_, page) => planTeletext(m, page, t).length));
+
+  if (typeof module !== "undefined" && module.exports) { module.exports = { planRace, planBananas, planPinball, planTeletext, teletextLines }; return; }
 
   // ---------- drawing ----------
   window.NBKRetro = function ({ h, art, token, faceMarkup, lookOf, lookStyle, nameOf, still, format }) {
@@ -200,7 +203,17 @@
     ];
     const spin = el => el.querySelector(".car").animate(SPIN, { duration: 900, easing: "ease-out" });
 
-    /** One banana per target, and each target spins. */
+    /** Knocked back, a moment to feel it, then back to where the points put them. */
+    function knock(el, distance, duration) {
+      const push = -Math.min(distance, el.offsetLeft + 36);
+      spin(el);
+      el.animate([
+        { transform: "none", easing: "cubic-bezier(.1, .7, .3, 1)" }, { transform: `translateX(${push}px)`, offset: .3 },
+        { transform: `translateX(${push}px)`, offset: .62, easing: "ease-in-out" }, { transform: "none" },
+      ], { duration });
+    }
+
+    /** One banana per target, and each target falls back. */
     function dropBananas(box, plan) {
       const from = plan && carOf(box, plan.from);
       if (!from || still()) return;
@@ -208,7 +221,7 @@
       plan.targets.map(p => carOf(box, p)).filter(Boolean).forEach((el, i) => {
         const to = el.offsetLeft + el.offsetWidth * .7, skin = peel(box, to, laneY(el));
         const slide = skin.animate([{ transform: `translateX(${from.offsetLeft - to}px)` }, { transform: "none" }], { duration: 950, delay: i * 160, fill: "backwards" });
-        slide.onfinish = () => { skin.remove(); spin(el); };
+        slide.onfinish = () => { skin.remove(); knock(el, 42, 2100); };
         slide.oncancel = () => skin.remove();
       });
     }
@@ -243,13 +256,7 @@
           { transform: hop(dx, dy, 0, -360) },
         ], { duration: 560, fill: "forwards" }).finished;
         skin.remove();
-        // knocked back, a moment to feel it, then back to where the points put them
-        const push = -Math.min(80, me.offsetLeft + 36);
-        spin(me);
-        me.animate([
-          { transform: "none", easing: "cubic-bezier(.1, .7, .3, 1)" }, { transform: `translateX(${push}px)`, offset: .3 },
-          { transform: `translateX(${push}px)`, offset: .62, easing: "ease-in-out" }, { transform: "none" },
-        ], { duration: 2900 });
+        knock(me, 80, 2900);   // your own banana is the biggest hit
       } catch (_) { /* the race was rebuilt or replayed part-way */ }
       skin.remove();
     }
@@ -260,15 +267,28 @@
       const gw = m.liveGameweek || m.previousGameweek || m.currentGameweek;
       return gw ? m.gameweeks.indexOf(gw) + 1 : 0;
     }
+    /**
+     * The set and its keys. They stay put while pages change: swapping them out, or a page of a different
+     * height, makes Safari lose its place and jump up the page.
+     */
+    function buildTelly(m) {
+      const key = (action, label) => h("button", { type: "button", class: `tt-key ${action}`, "data-tt": action }, label);
+      return h("div", { class: "tv" },
+        h("div", { class: "tv-screen" }, h("div", { class: "tt", style: `min-height:${(teletextLines(m, format) + .9).toFixed(1)}em` })),   // the title is 1.9 lines tall
+        h("div", { class: "tt-keys" }, key("previous", "Previous"), key("next", "Next"), key("latest", "Latest"), key("table", "Table")));
+    }
+    /** What's on the screen. */
     function buildTeletext(m, page) {
       const n = 300 + page;
-      const key = (action, label, off) => h("button", { type: "button", class: `tt-key ${action}`, "data-tt": action, disabled: off }, label);
-      return h("div", { class: "tv" },
-        h("div", { class: "tv-screen" }, h("div", { class: "tt" },
-          h("div", { class: "tt-line" }, `P${n}   NBKFAX `, h("span", { class: "tt-num", "data-n": n }, n), "  ", h("span", { "data-clock": true, "aria-hidden": "true" })),
-          planTeletext(m, page, format).map(parts => h("div", { class: `tt-line${parts[0][0] === "title" ? " title" : ""}` },
-            parts[0][0] === "title" ? h("h3", {}, parts[0][1]) : parts.map(([cls, text]) => cls ? h("span", { class: cls }, text) : text))))),
-        h("div", { class: "tt-keys" }, key("previous", "Previous", page <= 1), key("next", "Next", page >= LAST(m)), key("latest", "Latest"), key("table", "Table")));
+      return [
+        h("div", { class: "tt-line" }, `P${n}   NBKFAX `, h("span", { class: "tt-num", "data-n": n }, n), "  ", h("span", { "data-clock": true, "aria-hidden": "true" })),
+        planTeletext(m, page, format).map(parts => h("div", { class: `tt-line${parts[0][0] === "title" ? " title" : ""}` },
+          parts[0][0] === "title" ? h("h3", {}, parts[0][1]) : parts.map(([cls, text]) => cls ? h("span", { class: cls }, text) : text))),
+      ];
+    }
+    function teletextKeys(box, m, page) {
+      box.querySelector(".previous").disabled = page <= 1;
+      box.querySelector(".next").disabled = page >= LAST(m);
     }
     /** The page number spins, as it did, then the new page appears. */
     let spinning;
@@ -407,7 +427,7 @@
       cab.__run = null;
     }
 
-    return { car, carName, buildRace, driveIn, dropBananas, backfire, buildTeletext, latestPage, spinPage, buildPinball, readyPinball, playPinball };
+    return { car, carName, buildRace, driveIn, dropBananas, backfire, buildTelly, buildTeletext, teletextKeys, latestPage, spinPage, buildPinball, readyPinball, playPinball };
   };
   window.NBKRetro.planBananas = planBananas;
 })();

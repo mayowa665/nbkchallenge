@@ -1938,8 +1938,12 @@
     pressed("#gw-view", teletext ? "teletext" : "list");
     for (const id of ["gw-tools", "gw-list", "gw-postponed"]) $(`#${id}`).hidden = teletext;
     $("#gw-teletext").hidden = !teletext;
-    mount($("#gw-teletext"), () => teletext && R.buildTeletext(m, teletextPage(m)));
-    if (teletext) tick();
+    mount($("#gw-teletext"), () => teletext && R.buildTelly(m));
+    if (teletext) {
+      mount($("#gw-teletext .tt"), () => R.buildTeletext(m, teletextPage(m)));
+      R.teletextKeys($("#gw-teletext"), m, teletextPage(m));
+      tick();
+    }
     if (!m) {
       mount($("#gw-tools"), () => null);
       mount($("#gw-list"), () => panelPlaceholder());
