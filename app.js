@@ -908,7 +908,11 @@
       h("div", { class: "progress-bar", "aria-hidden": "true" }, h("i", { style: `--p:${share.toFixed(3)}` })));
   }
 
-  /** The alternate table only exists once someone has a fun pick, or has missed or voided a gameweek. */
+  /**
+   * The alternate table only exists once someone has a fun pick, or has missed or voided a gameweek.
+   * Nothing on the page opens it at the moment. To bring it back, add this to #table-actions in index.html:
+   * <button type="button" class="btn small quiet" id="alt-toggle" aria-controls="alternate-body" aria-pressed="false" hidden></button>
+   */
   function hasAlternate(m) {
     return m.gameweeks.some(gw =>
       gw.fixtures.some(f => m.players.some(p => f.picks[p].fun)) ||
@@ -921,9 +925,11 @@
     if (!on) state.alternate = false;
     const show = on && state.alternate;
     const btn = $("#alt-toggle");
-    btn.hidden = !on;
-    btn.textContent = show ? "Show Table" : "Show Alternate";
-    btn.setAttribute("aria-pressed", String(show));
+    if (btn) {
+      btn.hidden = !on;
+      btn.textContent = show ? "Show Table" : "Show Alternate";
+      btn.setAttribute("aria-pressed", String(show));
+    }
     $("#alternate-body").hidden = !show;
     $("#table-grid").hidden = show;
     mount($("#alternate-body"), () => {
