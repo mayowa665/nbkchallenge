@@ -42,7 +42,7 @@ def load_json(path: Path, default: Any = None) -> Any:
 def merge_manual(
     fixtures: list[dict[str, Any]], manual: list[dict[str, Any]], window_start: str, window_end: str
 ) -> list[dict[str, Any]]:
-    """Add hand-entered cup ties; an entry with an existing id corrects that fixture."""
+    """Add the cup ties; an entry with an existing id corrects that fixture."""
     by_id = {f["id"]: dict(f) for f in fixtures}
     start, end = parse_utc(window_start), parse_utc(window_end)
     for entry in manual:

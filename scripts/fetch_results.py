@@ -1,8 +1,8 @@
 """Pull fixtures from football-data.org.
 
 Competition code is read from data/competition.json ("PL" for the Premier League).
-Teams are tracked by their `tla`. Cup ties aren't on the free tier, so they're
-entered by hand in data/manual_fixtures.json (merged in scripts/sync.py).
+Teams are tracked by their `tla`. Cup ties aren't on the free tier, so
+scripts/find_cups.py puts them in data/manual_fixtures.json (merged in scripts/sync.py).
 """
 
 import json

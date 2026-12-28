@@ -1,0 +1,49 @@
+name: Find cup ties
+
+on:
+  schedule:
+    - cron: "12 6 * * *"   # every morning, about 06:12 UTC (07:12 in summer)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print what would change without saving it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # commits data/manual_fixtures.json
+
+concurrency:
+  group: cups
+  cancel-in-progress: false
+
+jobs:
+  cups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Test cup finder and gameweek sync
+        run: python -m unittest discover -s test -p "test_*.py"
+      - name: Find FA Cup and Carabao Cup ties
+        id: find
+        run: python scripts/find_cups.py ${{ inputs.dry_run && '--dry-run' || '' }}
+      # Also runs when the finder flags a tie to check by hand: the rest is still worth saving.
+      # The 15-minute sync reads the file from main, so it picks the change up by itself.
+      - name: Save changes
+        if: ${{ !cancelled() && steps.find.outcome != 'skipped' }}
+        run: |
+          if git diff --quiet -- data/manual_fixtures.json; then
+            echo "Nothing to save."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update cup ties" -- data/manual_fixtures.json
+          git pull --rebase
+          git push

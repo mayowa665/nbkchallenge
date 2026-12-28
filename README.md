@@ -41,7 +41,10 @@ The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2
 
 ## How it works
 ```
-football-data.org (PL) + data/manual_fixtures.json (cups)
+ESPN scoreboard (FA Cup, Carabao Cup)
+        │  GitHub Action every morning: scripts/find_cups.py
+        ▼
+data/manual_fixtures.json (cups) + football-data.org (PL)
         │  GitHub Action every 15 min: scripts/sync.py
         ▼
 Supabase: gameweeks, fixtures (live scores), picks, submissions, players (PIN hashes)
@@ -56,23 +59,27 @@ GitHub Pages (index.html + app.js + logic.js): the table, rules, Predict, Gamewe
   restricted player's deadline-day picks into fun picks (except on a quick turnaround).
 - While a gameweek is in play, the Table tab shows each game's live score against everyone's picks.
 
-No free feed covers the English cups, so FA Cup and Carabao Cup ties are typed into
-`data/manual_fixtures.json`. The instructions are inside the file, and DEPLOYMENT.md covers it too.
+Cup ties are found automatically. Every morning a GitHub job looks for FA Cup and Carabao Cup games
+involving the four clubs and updates `data/manual_fixtures.json` with new ties, changed kick-offs and
+90-minute scores. The next sync puts each tie in its gameweek. Cup scores therefore appear the morning
+after the game, not live. You can still add or correct a tie by hand (see DEPLOYMENT.md).
 
 ## Local development
 ```powershell
 pip install -r requirements.txt
-python -m unittest discover -s test -p "test_*.py"   # gameweek mapping and sync
+python -m unittest discover -s test -p "test_*.py"   # gameweek mapping, sync and cup finder
 node --test test/logic.test.js                       # rules engine
 python -m http.server 8139
 ```
 - `http://localhost:8139/` runs the page against the live database in `config.js`.
 - `python scripts/sync.py --dry-run` fetches the season and prints the gameweek plan without
   writing anything. It needs `FOOTBALL_DATA_API_KEY`.
+- `python scripts/find_cups.py --dry-run` prints the cup ties it would add or change. It needs no key.
 
 ## Files
 - `data/competition.json`: season label, date window, tracked club codes (MUN/ARS/BRE/TOT), scoring.
-- `data/manual_fixtures.json`: cup ties and corrections to Premier League scores.
+- `data/manual_fixtures.json`: cup ties (kept up to date by the morning job) and corrections to
+  Premier League scores.
 - `data/legacy_picks.json`: Week 1–2 picks made before the site went live. They're applied on
   every sync.
 - `data/display_names.json`: short team names (Spurs, Man Utd, …).
