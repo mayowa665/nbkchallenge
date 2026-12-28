@@ -228,5 +228,25 @@ class LegacyAndManualTests(unittest.TestCase):
             self.assertEqual(len({tuple(sorted(r)) for r in p[name]}), 1, name)
 
 
+class StaleFeedTests(unittest.TestCase):
+    def test_stale_feed_cannot_undo_a_stored_result(self):
+        matches = season_matches()
+        fid = fixture(plan(matches), "ARS", "MUN")["id"]
+        stored = {fid: {"id": fid, "status": "FINISHED", "home_score": 3, "away_score": 2}}
+        p = plan(matches, fx=stored)
+        f = fixture(p, "ARS", "MUN")
+        self.assertEqual((f["status"], f["home_score"], f["away_score"]), ("FINISHED", 3, 2))
+        self.assertEqual(p["held_stale"], ["Arsenal v Man Utd"])
+
+    def test_feed_can_still_move_forward_or_call_off(self):
+        matches = season_matches()
+        ars_mun = next(m for m in matches if m["homeTeam"]["tla"] == "ARS" and m["awayTeam"]["tla"] == "MUN")
+        ars_mun.update(status="FINISHED", score={"fullTime": {"home": 1, "away": 0}})
+        live = {ars_mun["id"]: {"status": "IN_PLAY", "home_score": 0, "away_score": 0}}
+        self.assertEqual(fixture(plan(matches, fx=live), "ARS", "MUN")["home_score"], 1)
+        ars_mun.update(status="POSTPONED")
+        self.assertEqual(fixture(plan(matches, fx=live), "ARS", "MUN")["status"], "POSTPONED")
+
+
 if __name__ == "__main__":
     unittest.main()

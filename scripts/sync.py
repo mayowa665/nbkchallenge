@@ -71,6 +71,21 @@ def merge_manual(
     return sorted(by_id.values(), key=lambda f: (f["kickoff_utc"], f["id"]))
 
 
+_STAGE = {"IN_PLAY": 1, "PAUSED": 1, "EXTRA_TIME": 1, "PENALTY_SHOOTOUT": 1, "FINISHED": 2, "AWARDED": 2}
+_CALLED_OFF = {"POSTPONED", "SUSPENDED", "CANCELLED"}
+
+
+def keep_progress(fixture: dict[str, Any], stored: Optional[dict[str, Any]]) -> bool:
+    """football-data.org sometimes serves a stale copy (e.g. a finished game back to TIMED with
+    no score). Never let a match go backwards; keep what we already stored instead."""
+    if not stored or fixture.get("status") in _CALLED_OFF:
+        return False
+    if _STAGE.get(stored.get("status"), 0) <= _STAGE.get(fixture.get("status"), 0):
+        return False
+    fixture.update(status=stored["status"], home_score=stored.get("home_score"), away_score=stored.get("away_score"))
+    return True
+
+
 def parse_score(text: str) -> tuple[int, int]:
     home, away = text.split("-")
     return int(home), int(away)
@@ -96,8 +111,10 @@ def plan_sync(
         fixtures, pl_matches, season, existing_gameweeks, existing_fixtures, now
     )
 
-    fixture_rows = []
+    fixture_rows, held = [], []
     for f in fixtures:
+        if keep_progress(f, existing_fixtures.get(f["id"])):
+            held.append(f"{f['home']} v {f['away']}")
         row = {**f, "season": season, **assignments[f["id"]]}
         fixture_rows.append({col: row.get(col) for col in FIXTURE_COLUMNS})
 
@@ -152,6 +169,7 @@ def plan_sync(
         "picks": pick_rows,
         "submissions": submission_rows,
         "unresolved_legacy": unresolved,
+        "held_stale": held,
         "season": season_info,
     }
 
@@ -172,6 +190,8 @@ def describe(plan: dict[str, Any]) -> str:
             lines.append(f"    {uk(f['kickoff_utc'])}  {f['home']} v {f['away']} {score} {f['status']}{lock}")
     for f in by_gw.get(None, []):
         lines.append(f"Unscheduled: {f['home']} v {f['away']} ({f['status']})")
+    if plan.get("held_stale"):
+        lines.append("Feed went backwards, kept stored result: " + ", ".join(plan["held_stale"]))
     if plan["unresolved_legacy"]:
         lines.append("WARNING legacy picks not matched: " + ", ".join(plan["unresolved_legacy"]))
     return "\n".join(lines)
@@ -200,7 +220,7 @@ def main() -> None:
         }
         existing_fx = {
             int(f["id"]): f
-            for f in sb.select("fixtures", {"select": "id,gameweek_key,lock_utc", "season": f"eq.{season}"})
+            for f in sb.select("fixtures", {"select": "id,gameweek_key,lock_utc,status,home_score,away_score", "season": f"eq.{season}"})
         }
 
     plan = plan_sync(config, pl_matches, manual, legacy, existing_gws, existing_fx, now)
