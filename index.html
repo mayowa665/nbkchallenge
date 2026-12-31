@@ -94,6 +94,7 @@
         </form>
         <div id="predict-result"></div>
       </div>
+      <div id="predict-commissioner"></div>
     </section>
 
     <section id="panel-gameweeks" class="panel" role="tabpanel" aria-labelledby="tab-gameweeks" tabindex="0" hidden>
@@ -157,7 +158,7 @@
 
         <article class="rule card">
           <h3>Last-submitter rule</h3>
-          <p>Whoever submitted last in the previous gameweek gets <strong>Can't go last</strong> this week. Anyone who didn't submit counts as last.</p>
+          <p>Whoever submitted last in the previous gameweek gets <strong>Can't go last</strong> this week. Missing a gameweek doesn't count as going last: it's the last of those who did submit.</p>
           <p>This player:</p>
           <ol>
             <li>can't submit on deadline day, and</li>
@@ -165,6 +166,7 @@
           </ol>
           <p>Breaking either means the whole gameweek scores <strong>0</strong> (picks are kept as fun picks).</p>
           <p>If the deadline is less than 48 hours after the previous gameweek's last kick-off, the deadline-day ban is dropped. This player still can't go last.</p>
+          <p>The commissioner (Sam) can count all scores for a week, which switches this rule off for that week. Late picks still don't count.</p>
           <div class="example">
             <p class="example-label">Example</p>
             <p id="rules-example">If Mayowa submits last in Week 2, then in Week 3 (deadline Fri 25 Dec, 17:00) Mayowa can't submit on Fri 25 Dec and can't be the last to submit.</p>

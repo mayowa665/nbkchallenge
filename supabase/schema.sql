@@ -15,6 +15,7 @@
 --     unless the deadline is under 48h after the previous gameweek's last kick-off.
 --   * Confirmed and fun picks are public immediately. Draft scores are private.
 -- "Mustn't be last" is judged after the deadline by the page (logic.js).
+--   * The commissioner (Sam) can lift the last-submitter rule for a gameweek (set_count_all).
 -- ============================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -58,6 +59,9 @@ create table if not exists public.gameweeks (
   last_submitters_override  text[],
   updated_at                timestamptz not null default now()
 );
+
+-- The commissioner's "Count all scores": the last-submitter rule is off for that gameweek.
+alter table public.gameweeks add column if not exists count_all boolean not null default false;
 
 -- Fixtures (football-data ids, or >= 9000000 for manual cup ties).
 create table if not exists public.fixtures (
@@ -129,8 +133,9 @@ as $$
 $$;
 
 -- Who is restricted in a gameweek: the last submitter(s) of the previous gameweek.
--- Mirrors lastSubmittersFor() in logic.js: the override wins; otherwise anyone who
--- didn't confirm counts as last; otherwise the latest confirmation time.
+-- Mirrors lastSubmittersFor() in logic.js: the override wins; otherwise the latest
+-- confirmation time. Anyone who didn't submit is ignored. Nobody is restricted in a
+-- gameweek where the commissioner is counting all scores.
 create or replace function public.nbk_restricted_players(p_gameweek_key text)
 returns text[]
 language plpgsql
@@ -141,11 +146,10 @@ as $$
 declare
   v_cur     public.gameweeks;
   v_prev    public.gameweeks;
-  v_missing text[];
   v_latest  timestamptz;
 begin
   select * into v_cur from public.gameweeks where key = p_gameweek_key;
-  if not found then
+  if not found or v_cur.count_all then
     return '{}';
   end if;
 
@@ -162,16 +166,6 @@ begin
 
   if v_prev.last_submitters_override is not null then
     return v_prev.last_submitters_override;
-  end if;
-
-  select coalesce(array_agg(p.name order by p.sort_order, p.name), '{}') into v_missing
-  from public.players p
-  where not exists (
-    select 1 from public.submissions s
-    where s.player = p.name and s.gameweek_key = v_prev.key and s.confirmed
-  );
-  if cardinality(v_missing) > 0 then
-    return v_missing;
   end if;
 
   select max(submitted_at) into v_latest
@@ -452,6 +446,64 @@ begin
 end;
 $$;
 
+-- "Count all scores", commissioner only: turns the last-submitter rule off (or back on) for
+-- one gameweek. On also counts picks that were stored as "fun" for being submitted on deadline
+-- day; they keep their reason, so turning it off puts them back. Late picks never count.
+create or replace function public.set_count_all(p_player text, p_pin text, p_gameweek_key text, p_on boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_on      boolean := coalesce(p_on, false);
+  v_players text[];
+begin
+  if p_player is distinct from 'Sam' then
+    raise exception 'Only the commissioner can do that';
+  end if;
+  perform public.nbk_check_pin(p_player, p_pin);
+
+  update public.gameweeks set count_all = v_on
+   where key = p_gameweek_key and season = public.nbk_current_season();
+  if not found then
+    raise exception 'Unknown gameweek';
+  end if;
+
+  if v_on then
+    with counted as (
+      update public.picks p set kind = 'confirmed'
+        from public.fixtures f
+       where f.id = p.fixture_id and f.gameweek_key = p_gameweek_key
+         and p.kind = 'fun' and p.reason = 'restricted_deadline_day'
+         and not exists (select 1 from public.picks c
+                          where c.player = p.player and c.fixture_id = p.fixture_id and c.kind = 'confirmed')
+      returning p.player, p.updated_at
+    )
+    insert into public.submissions (player, gameweek_key, submitted_at, confirmed)
+    select player, p_gameweek_key, max(updated_at), true from counted group by player
+    on conflict (player, gameweek_key) do update
+      set submitted_at = excluded.submitted_at, confirmed = true
+      where not public.submissions.confirmed;
+  else
+    with undone as (
+      update public.picks p set kind = 'fun'
+        from public.fixtures f
+       where f.id = p.fixture_id and f.gameweek_key = p_gameweek_key
+         and p.kind = 'confirmed' and p.reason = 'restricted_deadline_day'
+      returning p.player
+    )
+    select array_agg(distinct player) into v_players from undone;
+    delete from public.submissions s
+     where s.gameweek_key = p_gameweek_key and s.player = any(v_players)
+       and not exists (select 1 from public.picks p join public.fixtures f on f.id = p.fixture_id
+                        where p.player = s.player and f.gameweek_key = p_gameweek_key and p.kind = 'confirmed');
+  end if;
+
+  return jsonb_build_object('ok', true, 'count_all', v_on);
+end;
+$$;
+
 -- Everything the page needs in one call. Draft scores are only returned by my_picks.
 create or replace function public.get_board()
 returns jsonb
@@ -498,7 +550,7 @@ as $$
       select jsonb_agg(jsonb_build_object(
         'key', key, 'label', label, 'kind', kind, 'pl_matchweek', pl_matchweek,
         'first_kickoff_utc', first_kickoff_utc, 'deadline_utc', deadline_utc,
-        'last_submitters_override', last_submitters_override
+        'last_submitters_override', last_submitters_override, 'count_all', count_all
       ) order by first_kickoff_utc, key)
       from gw
     ), '[]'::jsonb),
@@ -556,6 +608,7 @@ grant execute on function public.get_board() to anon, authenticated;
 grant execute on function public.set_pin(text, text) to anon, authenticated;
 grant execute on function public.submit_picks(text, text, jsonb) to anon, authenticated;
 grant execute on function public.my_picks(text, text) to anon, authenticated;
+grant execute on function public.set_count_all(text, text, text, boolean) to anon, authenticated;
 
 grant select, insert, update, delete on
   public.app_config, public.players, public.gameweeks, public.fixtures,

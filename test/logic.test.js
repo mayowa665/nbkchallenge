@@ -79,11 +79,14 @@ test("points: exact 3, result 1, wrong 0", () => {
   assert.equal(L.pointsFor([0, 1], [2, 1]), 0);
 });
 
-test("anyone who didn't submit counts as last", () => {
+test("missing a week doesn't count as going last: it's the last of those who submitted", () => {
   const m = L.buildModel(board({ subsA: allSubmitA.slice(0, 2) }), Date.parse("2027-03-25T12:00:00Z"));
-  assert.deepEqual(gw(m, "A").lastSubmitters, ["Con", "Sam"]);
-  assert.deepEqual(gw(m, "B").restriction.players, ["Con", "Sam"]);
+  assert.deepEqual(gw(m, "A").lastSubmitters, ["Harris (NBK)"]);
+  assert.deepEqual(gw(m, "B").restriction.players, ["Harris (NBK)"]);
   assert.equal(m.stats.perPlayer.Con.submittedLast, 0);
+  assert.equal(m.stats.perPlayer["Harris (NBK)"].submittedLast, 1);
+  const none = L.buildModel(board(), Date.parse("2027-03-25T12:00:00Z"));
+  assert.deepEqual(gw(none, "B").restriction, { players: [], known: true, fromKey: "A" });
 });
 
 test("when everyone submitted, the latest submission is last", () => {
@@ -113,6 +116,24 @@ test("restricted player submitting on deadline day (UK date, BST) scores 0 for t
   assert.equal(B.compliance.Mayowa.state, "ok");
   assert.equal(B.points.Mayowa, 3);
   assert.equal(B.fixtures[0].picks.Sam.counted, false);
+});
+
+test("counting all scores lifts the last-submitter rule for that week only", () => {
+  const b = board({
+    subsA: allSubmitA,
+    subsB: [["Mayowa", "2027-03-29T10:00:00Z"], ["Harris (NBK)", "2027-03-29T11:00:00Z"], ["Con", "2027-03-30T10:00:00Z"], ["Sam", "2027-04-02T10:00:00Z"]],
+    picks: [pick("Sam", 2, 1, 1)],
+  });
+  const at = Date.parse("2027-04-10T12:00:00Z");
+  assert.equal(gw(L.buildModel(b, at), "B").countAll, null);
+  assert.equal(gw(L.buildModel(b, at), "B").points.Sam, 0);
+  b.gameweeks[1].count_all = true;
+  const m = L.buildModel(b, at);
+  assert.deepEqual(gw(m, "B").restriction, { players: [], known: true, fromKey: "A" });
+  assert.equal(gw(m, "B").compliance.Sam.state, "ok");
+  assert.equal(gw(m, "B").points.Sam, 3);
+  assert.deepEqual(gw(m, "B").lastSubmitters, ["Sam"]);
+  assert.deepEqual(L.submissionAdvice(m, "B", "Sam", "2027-04-02T09:00:00Z"), { blocked: false, level: "ok", reason: null, messages: [] });
 });
 
 test("restricted player who is last again scores 0; the day before deadline day is fine", () => {

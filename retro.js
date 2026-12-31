@@ -507,7 +507,7 @@
 
     // --- vidiprinter ---
     const pause = ms => new Promise(done => setTimeout(done, ms));
-    const TAPE_LINES = 8;
+    const TAPE_LINES = 8;   // about what fits before it scrolls
     /** Keeps the printer up to date: types whatever has changed since last time, and hides it when no games are on. */
     function syncPrinter(box, m) {
       const plan = m && planVidiprinter(m, box.__printer ? box.__printer.seen : {}, format);
@@ -520,9 +520,11 @@
       const fresh = !box.__printer;
       if (fresh) {
         box.replaceChildren(h("div", { class: "vidi-head" }, h("h3", {}), h("span", {})),
-          h("div", { class: "vidi-tape", "aria-hidden": "true" }), h("div", { class: "vidi-table" }), h("p", { class: "sr-only", role: "status" }));
-        box.__printer = { queue: [], busy: false };
+          h("div", { class: "vidi-tape" }, h("div", { class: "vidi-lines", tabindex: "0", role: "group", "aria-label": "Everything typed so far" }), h("i", { class: "vidi-bar", "aria-hidden": "true" })),
+          h("div", { class: "vidi-table" }), h("p", { class: "sr-only", role: "status" }));
+        box.__printer = { queue: [], busy: false, follow: true };
         box.hidden = false;
+        scrollTape(box, box.__printer);
         stand(box, plan.start);
       }
       if (fresh || plan.live) box.querySelector(".vidi-table").hidden = !plan.live;
@@ -546,23 +548,43 @@
           r.live > 0 && h("span", { class: "pts p1" }, `+${r.live}`), h("b", {}, r.points, h("span", { class: "sr-only" }, r.points === 1 ? " point" : " points"))))),
       ]);
     }
+    /** Stays on the newest line until someone scrolls up to read back, then waits for them to return to the bottom. */
+    function scrollTape(box, p) {
+      const tape = box.querySelector(".vidi-lines"), bar = box.querySelector(".vidi-bar");
+      // iPhones hide scrollbars until you scroll, so touch screens get one of our own
+      const drawBar = () => {
+        const { scrollTop, scrollHeight, clientHeight } = tape, spare = scrollHeight - clientHeight;
+        bar.hidden = spare < 2;
+        if (bar.hidden) return;
+        const track = clientHeight - 12, size = Math.max(28, track * clientHeight / scrollHeight);
+        bar.style.height = `${size}px`;
+        bar.style.transform = `translateY(${(track - size) * Math.min(1, Math.max(0, scrollTop / spare))}px)`;
+      };
+      p.stick = () => { if (p.follow) tape.scrollTop = tape.scrollHeight; drawBar(); };
+      tape.addEventListener("scroll", () => {
+        if (!tape.clientHeight) return;   // on another tab
+        p.follow = tape.scrollHeight - tape.clientHeight - tape.scrollTop < 12;
+        drawBar();
+      }, { passive: true });
+      new ResizeObserver(p.stick).observe(tape);   // turning the phone, or coming back to this tab
+    }
     async function print(box, p) {
       if (p.busy) return;
       p.busy = true;
-      const tape = box.querySelector(".vidi-tape");
+      const tape = box.querySelector(".vidi-lines");
       while (p.queue.length && box.__printer === p) {
         const { kind, text, rows } = p.queue.shift(), line = h("div", { class: `vidi-${kind}` });
         // off screen, or a long backlog: only the end of it gets typed out
         const instant = still() || document.hidden || !box.offsetParent || p.queue.length >= TAPE_LINES - 1;
         tape.append(line);
-        while (tape.children.length > TAPE_LINES) tape.firstChild.remove();
         if (instant) line.textContent = text;
         else {
           const typed = document.createTextNode("");
           line.append(typed, h("i"));
-          for (let n = 1; n <= text.length && box.__printer === p; n++) { typed.data = text.slice(0, n); if (text[n - 1] !== " ") await pause(24); }
+          for (let n = 1; n <= text.length && box.__printer === p; n++) { typed.data = text.slice(0, n); p.stick(); if (text[n - 1] !== " ") await pause(24); }
           line.textContent = text;
         }
+        p.stick();
         if (rows && box.__printer === p) stand(box, rows);
         if (!instant) await pause(rows ? 500 : 220);
       }

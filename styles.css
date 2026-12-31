@@ -211,7 +211,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-we
 .field { display: grid; gap: .3rem; }
 .field label { font-weight: 700; }
 .field .hint { font-weight: 500; color: var(--ink-2); font-size: .88rem; }
-.field input[type="password"], .field input[type="text"], .gw-pick select {
+.field input[type="password"], .field input[type="text"], :is(.gw-pick, .field) select {
   width: 100%; min-height: 48px; padding: .5rem .8rem;
   border: 2px solid var(--edge); border-radius: var(--r-md);
   background: var(--card); color: var(--ink); font-size: max(16px, 1.05rem);   /* 16px+ stops iOS zooming on focus */
@@ -630,7 +630,7 @@ button.race-banana.aim:active { transform: translate(2px, 2px); box-shadow: none
 .gw-pick { display: grid; gap: .3rem; }
 .gw-pick label { font-weight: 700; }
 .gw-pick-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; }
-.gw-pick select { font-weight: 700; text-overflow: ellipsis; }
+:is(.gw-pick, .field) select { font-weight: 700; text-overflow: ellipsis; }
 
 #predict-body { display: grid; gap: .9rem; grid-template-columns: minmax(0, 1fr); }
 #predict-status { display: grid; gap: .6rem; }
@@ -808,12 +808,23 @@ td.gx-score.live b { color: var(--bad-fg); }
 .vidi { border: 2px solid var(--edge); border-radius: var(--r-lg); overflow: hidden; background: var(--card); box-shadow: 4px 4px 0 var(--shadow); }
 .vidi-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .85rem; }
 .vidi-tape {
-  container-type: inline-size; height: 13.1rem; padding: .6rem .85rem; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
-  border-block: 2px solid var(--sink); background: #1428A0; color: #fff;
+  position: relative; height: 13.1rem; border-block: 2px solid var(--sink); background: #1428A0; color: #fff;
 }
-.vidi-tape div { flex: none; min-height: 1.5rem; font: 400 clamp(1.2rem, 100cqw / 14.4, 1.6rem) / 1.5rem VT323, ui-monospace, Menlo, monospace; white-space: pre-wrap; font-variant-ligatures: none; }
+.vidi-lines {
+  container-type: inline-size; height: 100%; padding: .6rem .85rem; display: flex; flex-direction: column; overflow: hidden auto;
+  scrollbar-width: thin; scrollbar-color: #8FA0FF transparent;
+}
+.vidi-lines:focus-visible { outline: 3px solid #FFE600; outline-offset: -3px; }
+.vidi-lines > :first-child { margin-top: auto; }   /* the first few lines sit at the bottom; justify-content would stop it scrolling */
+.vidi-bar { display: none; position: absolute; top: 6px; right: 4px; width: 5px; border-radius: 3px; background: #8FA0FF; pointer-events: none; }
+@media (pointer: coarse) {
+  .vidi-lines { scrollbar-width: none; }
+  .vidi-lines::-webkit-scrollbar { display: none; }
+  .vidi-bar:not([hidden]) { display: block; }
+}
+.vidi-lines div { flex: none; min-height: 1.5rem; font: 400 clamp(1.2rem, 100cqw / 14.4, 1.6rem) / 1.5rem VT323, ui-monospace, Menlo, monospace; white-space: pre-wrap; font-variant-ligatures: none; }
 .vidi-points { color: #FFE600; } .vidi-move { color: #7DF9FF; }
-.vidi-tape i { display: inline-block; width: .5em; height: .8em; background: #fff; vertical-align: -.06em; }
+.vidi-lines i { display: inline-block; width: .5em; height: .8em; background: #fff; vertical-align: -.06em; }
 .vidi-table { padding: .5rem .85rem .35rem; }
 .vidi-table p { font-size: .8rem; font-weight: 600; color: var(--ink-2); }
 .vidi-table ol { list-style: none; padding: 0; margin: 0; }

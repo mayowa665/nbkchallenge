@@ -79,13 +79,11 @@
   // ---------- gameweek rules ----------
   /**
    * Who submitted last in a gameweek whose deadline has passed.
-   * Override (from the season's legacy data) wins. Otherwise anyone who didn't confirm
-   * counts as last; if everyone confirmed, the latest confirmation time is last.
+   * Override (from the season's legacy data) wins. Otherwise it's the latest confirmation time.
+   * Anyone who didn't submit is ignored, so if nobody did, nobody was last.
    */
   function lastSubmittersFor(gw, submissions, players) {
     if (Array.isArray(gw.last_submitters_override)) return gw.last_submitters_override.slice();
-    const missing = players.filter(p => submissions[p].status !== "submitted");
-    if (missing.length) return missing;
     const timed = players.filter(p => toMs(submissions[p].submittedAt) != null);
     if (!timed.length) return [];
     const latest = Math.max(...timed.map(p => toMs(submissions[p].submittedAt)));
@@ -237,6 +235,8 @@
       const prev = gameweeks[i - 1];
       const restriction = !prev
         ? { players: [], known: true, fromKey: null }
+        : g.count_all
+          ? { players: [], known: true, fromKey: prev.key }   // the commissioner has lifted the last-submitter rule
         : prev.lastSubmitters == null
           ? { players: [], known: false, fromKey: prev.key }
           : { players: prev.lastSubmitters.slice(), known: true, fromKey: prev.key };
@@ -261,6 +261,7 @@
         fixtures,
         submissions,
         restriction,
+        countAll: g.count_all ?? null,   // null: the database doesn't have the switch yet
         // Deadline under 48h after the previous gameweek's last kick-off: no deadline-day ban.
         quickTurnaround: !!prev && deadlineMs - Math.max(...prev.fixtures.map(f => toMs(f.kickoffUtc))) < QUICK_TURNAROUND_MS,
         lastSubmitters: null,

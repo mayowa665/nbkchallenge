@@ -40,6 +40,11 @@ scores feed** (cup ties and live cup scores, no key needed).
    **Settings → Secrets and variables → Actions**. If the private key is still saved
    locally, delete that copy too.
 
+## Last-submitter rule change and "Count all scores" (one-off update)
+Re-run `supabase/schema.sql` in the SQL Editor. Missing a gameweek stops counting as going last, and
+Sam gets **Count all scores** at the bottom of Predict (it stays hidden until this has been run). It
+does not change any picks or PINs.
+
 ## Cup ties (FA Cup / Carabao Cup)
 These are automatic. To check for new ties straight away, use **Actions → Find cup ties → Run
 workflow** (tick *dry run* to see the changes without saving them).

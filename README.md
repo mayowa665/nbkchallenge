@@ -43,11 +43,12 @@ The **2026/27 NBK Challenge** covers kickoffs from **10 December 2026 to 2 May 2
   don't count, but they're kept as "fun" picks in a separate just-for-fun table. Once a deadline
   has passed it doesn't move. If a game is later moved into that gameweek, its own deadline is
   17:00 the day before it kicks off.
-- **The last-submitter rule:** whoever submitted last in a gameweek (or didn't submit at all)
-  can't submit **last** or **on deadline day** the following gameweek. Breaking this rule means
-  that player scores 0 for the week. Look for **Can't go last** on the page. If the deadline is
+- **The last-submitter rule:** whoever submitted last in a gameweek can't submit **last** or
+  **on deadline day** the following gameweek. Anyone who didn't submit is ignored: it's the
+  last of those who did. Breaking this rule means that player scores 0 for the week. Look for **Can't go last** on the page. If the deadline is
   under 48 hours after the previous gameweek's last kick-off, the deadline-day ban is dropped
-  (they still can't go last).
+  (they still can't go last). The commissioner (Sam) can switch the rule off for a week with
+  **Count all scores** at the bottom of Predict. Late picks still don't count.
 - **PIN:** the first time you use the page you set a PIN. Your picks only count once you confirm
   them with your PIN. Without a PIN they're saved as a draft, which never counts. Confirming
   covers every open game in one go, and confirmed (or fun) scores can't be changed.

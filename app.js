@@ -42,6 +42,7 @@
 
   const L = window.NBKLogic;
   const ADMIN = "Mayowa";
+  const COMMISSIONER = "Sam";   // can count all scores for a week; set_count_all() in schema.sql checks it too
   const TZ = "Europe/London";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -317,6 +318,7 @@
       setPin: (player, pin) => rpc("set_pin", { p_player: player, p_pin: pin }),
       submitPicks: (player, pin, picks) => rpc("submit_picks", { p_player: player, p_pin: pin, p_picks: picks }),
       myPicks: (player, pin) => rpc("my_picks", { p_player: player, p_pin: pin }),
+      countAll: (player, pin, key, on) => rpc("set_count_all", { p_player: player, p_pin: pin, p_gameweek_key: key, p_on: on }),
     };
   }
 
@@ -341,6 +343,7 @@
     entries: store.get("entries") || {},   // player -> fixture id -> { h, a }
     saved: {},                              // what we know is on the server, same shape + kind
     pin: "",
+    count: { gw: null, pin: "" },   // the commissioner's "Count all scores" form
     busy: false,
     lastResult: null,
     openGw: null,
@@ -1036,6 +1039,7 @@
     const r = gw.restriction;
     const prev = m.gameweeks.find(g => g.key === r.fromKey);
     if (!prev) return "nobody";
+    if (gw.countAll) return "nobody, all scores count";
     if (!r.known) return `decided when ${prev.label}'s deadline passes`;
     return r.players.length ? listNames(r.players) : "nobody";
   }
@@ -1094,8 +1098,8 @@
     const r = gw.restriction;
     const prev = m.gameweeks.find(g => g.key === r.fromKey);
     const pending = prev ? `Decided when ${prev.label}'s deadline passes` : "";
-    const lastText = !prev ? "n/a" : !r.known ? pending
-      : (prev.lastSubmitters || []).length ? listNames(prev.lastSubmitters) : "None recorded";
+    const lastText = !prev ? "n/a" : !prev.lastSubmitters ? pending
+      : prev.lastSubmitters.length ? listNames(prev.lastSubmitters) : "None recorded";
     return h("section", { class: "card week-card", "aria-labelledby": "week-title" },
       h("h3", { id: "week-title" }, gw.label, h("span", { class: "week-sub" }, gw.title)),
       h("p", { class: "deadline" },
@@ -1166,6 +1170,7 @@
     state.player = name || null;
     store.set("player", state.player);
     state.pin = "";
+    state.count = { gw: null, pin: "" };
     state.lastResult = null;
     state.predictGw = null;
   }
@@ -1257,6 +1262,79 @@
         icon(advice.blocked ? "ban" : ADVICE_ICON[advice.level] || "info"),
         h("div", {}, advice.blocked && h("strong", {}, "These picks won't count"), advice.messages.map(text => h("p", {}, text)))),
     ];
+  }
+
+  /** Weeks the commissioner can count all scores for, newest first: every one up to the next deadline. */
+  const countWeeks = m => m.gameweeks.slice(0, m.currentGameweek ? m.currentGameweek.number : undefined).reverse();
+  const countWeek = m => { const list = countWeeks(m); return list.find(g => g.key === state.count.gw) || list[0]; };
+
+  /** Only the commissioner sees this, and it needs their PIN. */
+  function buildCommissioner(m) {
+    const gw = countWeek(m);
+    if (state.player !== COMMISSIONER || !m.hasPin[COMMISSIONER] || !gw || gw.countAll == null) return null;
+    const out = m.players.filter(p => gw.compliance[p].state === "void"
+      || gw.fixtures.some(f => f.picks[p].fun && f.picks[p].fun.reason === "restricted_deadline_day"));
+    const status = gw.countAll ? `All scores count in ${gw.label}. The last-submitter rule is off.`
+      : out.length ? `${listNames(out)} broke the last-submitter rule in ${gw.label}, so ${out.length > 1 ? "their" : "those"} scores don't count.`
+      : gw.deadlinePassed ? `Nobody broke the last-submitter rule in ${gw.label}.`
+      : gw.restriction.players.length ? `${listNames(gw.restriction.players)} can't go last in ${gw.label}.`
+      : `Nobody is held back by the last-submitter rule in ${gw.label}.`;
+    return h("form", { class: "card submit-box", id: "count-form", novalidate: true },
+      h("h3", {}, "Count all scores"),
+      h("p", { class: "muted" }, "Switches off the last-submitter rule for one week, for everyone. Late picks still don't count."),
+      h("div", { class: "field" },
+        h("label", { for: "count-gw" }, "Gameweek"),
+        h("select", { id: "count-gw" }, countWeeks(m).map(g => h("option", { value: g.key }, `${g.label}: ${g.title}${g.countAll ? " (all scores count)" : ""}`)))),
+      h("p", { id: "count-status" }, h("strong", {}, status)),
+      h("div", { class: "field" },
+        h("label", { for: "count-pin" }, `${nameOf(COMMISSIONER)}'s PIN`),
+        h("input", { id: "count-pin", type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: "12", autocomplete: "current-password", enterkeyhint: "go", "aria-describedby": "count-pin-error" }),
+        h("p", { class: "field-error", id: "count-pin-error", hidden: true })),
+      h("div", { class: "submit-actions" },
+        h("button", { type: "submit", class: "btn primary big", id: "count-btn" }, gw.countAll ? "Undo" : "Count all scores")));
+  }
+  function renderCommissioner(m) {
+    mount($("#predict-commissioner"), () => buildCommissioner(m));
+    if (!$("#count-form")) return;
+    $("#count-gw").value = countWeek(m).key;
+    if ($("#count-pin").value !== state.count.pin) $("#count-pin").value = state.count.pin;
+    $("#count-btn").disabled = state.busy;
+  }
+  function onCountInput(e) {
+    if (e.target.id === "count-pin") {
+      state.count.pin = digitsOnly(e.target);
+      fieldError(e.target, null);
+    } else if (e.target.id === "count-gw") {
+      state.count.gw = e.target.value;
+      renderCommissioner(state.model);
+      $("#count-gw").focus();
+    }
+  }
+  async function onCountAll(e) {
+    e.preventDefault();
+    const m = state.model, pin = state.count.pin;
+    if (state.busy || !m) return;
+    const gw = countWeek(m), on = !gw.countAll;
+    if (!pin) {
+      fieldError($("#count-pin"), "Enter your PIN.");
+      $("#count-pin").focus();
+      return;
+    }
+    setBusy(true);
+    $("#count-btn").disabled = true;
+    try {
+      await api.countAll(state.player, pin, gw.key, on);
+      state.count = { gw: gw.key, pin: "" };
+      state.busy = false;
+      toast(on ? `All scores count in ${gw.label}.` : `The last-submitter rule is back on for ${gw.label}.`, "ok");
+      await refresh();
+      render();
+    } catch (err) {
+      setBusy(false);
+      const button = $("#count-btn"), input = $("#count-pin");
+      if (button) button.disabled = false;
+      if (input) { fieldError(input, describeWriteError(err)); input.focus(); }
+    }
   }
 
   function savedTag(saved) {
@@ -1354,11 +1432,13 @@
     const body = $("#predict-body");
     if (!m) {
       mount($("#predict-who"), () => panelPlaceholder());
+      mount($("#predict-commissioner"), () => null);
       body.hidden = true;
       return;
     }
     if (state.player && !m.players.includes(state.player)) setPlayer(null);
     mount($("#predict-who"), () => buildWho(m));
+    renderCommissioner(m);
     const ready = !!state.player && !!m.hasPin[state.player];
     const list = predictGws(m);
     if (state.predictGw && !list.some(g => g.key === state.predictGw)) {
@@ -1983,6 +2063,7 @@
     const r = gw.restriction;
     const last = gw.lastSubmitters || [];
     const restricted = !prev ? null
+      : gw.countAll ? `nobody, ${nameOf(COMMISSIONER)} is counting all scores`
       : !r.known ? `decided when ${prev.label}'s deadline passes`
         : r.players.length ? `${listNames(r.players)} (last to submit in ${prev.label})` : "nobody";
     const meta = h("div", { class: "gw-meta" },
@@ -2438,6 +2519,8 @@
     $("#gw-list").addEventListener("click", onRevealClick);
     $("#week-card").addEventListener("click", onRevealClick);
     $("#predict-submit").addEventListener("click", onSubmitBoxClick);
+    $("#predict-commissioner").addEventListener("input", onCountInput);
+    $("#predict-commissioner").addEventListener("submit", onCountAll);
     $("#predict-result").addEventListener("click", e => {
       if (!e.target.closest("#result-dismiss")) return;
       state.lastResult = null;
