@@ -2,7 +2,7 @@ name: Sync fixtures and results
 
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"   # every 15 minutes; the table updates after each match
+    - cron: "7,22,37,52 * * * *"   # every 15 minutes (scripts/sync.py counts on these times)
   workflow_dispatch:
     inputs:
       dry_run:
@@ -13,14 +13,16 @@ on:
 permissions:
   contents: write   # only used by the keepalive step
 
+# One at a time: while a game is on, a run keeps syncing until the next one is due, and that one waits for it.
 concurrency:
   group: sync
   cancel-in-progress: false
+  queue: max   # a run you start yourself during a game waits its turn, and doesn't cancel the next scheduled one
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,11 +37,13 @@ jobs:
           FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        run: python scripts/sync.py ${{ inputs.dry_run && '--dry-run' || '' }}
+        # Scheduled runs stay up during games, syncing every 5 minutes. One you start yourself syncs once.
+        run: python scripts/sync.py ${{ github.event_name == 'schedule' && '--follow' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       # GitHub pauses scheduled workflows after 60 days without repository activity.
       - name: Keepalive
         if: github.event_name == 'schedule'
         run: |
+          git fetch --depth=1 origin main && git reset --hard origin/main   # a run that waited may be behind
           last=$(git log -1 --format=%ct)
           if [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
             git config user.name "github-actions[bot]"

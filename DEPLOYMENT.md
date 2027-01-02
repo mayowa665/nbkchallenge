@@ -17,17 +17,20 @@ scores feed** (cup ties and live cup scores, no key needed).
    Source** must be **GitHub Actions**.
 4. **Actions → Sync fixtures and results → Run workflow**:
    - Tick *dry run* first to see the gameweeks and deadlines it plans.
-   - Then run it for real. After that it runs every 15 minutes by itself.
+   - Then run it for real. After that it runs every 15 minutes by itself (every 5 while a game is on).
 5. Everyone opens the page, picks their name and sets a PIN.
 
 ## What happens automatically
-- Every 15 minutes the sync fetches the Premier League season, adds `data/manual_fixtures.json`,
+- Every 15 minutes (every 5 while a game is on) the sync fetches the Premier League season, adds `data/manual_fixtures.json`,
   works out the gameweeks and deadlines, and writes fixtures, live scores and results to Supabase.
 - Every morning (about 06:12 UTC) **Find cup ties** looks for FA Cup and Carabao Cup games involving
   the four clubs and commits any new ties, changed kick-offs and final 90-minute scores to
   `data/manual_fixtures.json`.
-- While a cup game is on, the 15-minute sync fetches its score too. If BBC's feed is down, the sync
+- While a cup game is on, the sync fetches its score too. If BBC's feed is down, the sync
   carries on without it and keeps the last score.
+- While a game is on, each sync run stays up for up to 20 minutes, so on GitHub it shows as running, often
+  with the next one waiting behind it. That's normal, and a run you start yourself waits its turn too.
+- football-data.org's free plan delays its live scores a little.
 - The page reloads the data every minute, so the table moves after every finished game.
 - If the repository has had no commits for 45 days, the sync makes an empty commit. Without it,
   GitHub would stop running the schedule after 60 days.
@@ -61,7 +64,7 @@ only once the kickoff is confirmed.
    BRE), or `null` for clubs you don't know. The morning job recognises it and won't add it twice.
 2. **After the tie:** set `"status": "FINISHED"` and enter the **90-minute score**. Extra time and
    penalties are ignored.
-3. Commit and push. The next sync (within 15 minutes) picks it up.
+3. Commit and push. The next sync picks it up (within 15 minutes, or about 20 while a game is on).
 
 To **correct a Premier League score** the feed got wrong, add an entry with that game's
 football-data `id` and just the fields you want to change.

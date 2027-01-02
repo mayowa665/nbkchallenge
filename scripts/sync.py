@@ -1,10 +1,12 @@
 """Sync the season into Supabase: fixtures, live scores/results, gameweeks, deadlines
 and the picks made before the site went live (data/legacy_picks.json).
 
-Run by .github/workflows/sync.yml every ~15 minutes. Needs FOOTBALL_DATA_API_KEY,
+Run by .github/workflows/sync.yml every ~15 minutes. While a game is on, that run stays up and
+syncs again every 5 minutes until the next one takes over. Needs FOOTBALL_DATA_API_KEY,
 SUPABASE_URL and SUPABASE_SERVICE_KEY.
 
   python scripts/sync.py             # sync into Supabase
+  python scripts/sync.py --follow    # the same, then every 5 minutes while a game is on
   python scripts/sync.py --dry-run   # fetch + map and print the gameweeks; writes nothing,
                                      # only needs FOOTBALL_DATA_API_KEY
 """
@@ -14,16 +16,19 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
+
+import requests
 
 if __package__ in (None, ""):
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from scripts import fetch_results
 from scripts import supabase_client as sb
-from scripts.find_cups import add_live_scores
+from scripts.find_cups import STUCK_AFTER, add_live_scores
 from scripts.gameweeks import LONDON, build_gameweeks, parse_utc, season_slug
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +36,8 @@ FIXTURE_COLUMNS = (
     "id", "season", "gameweek_key", "competition", "group_label", "matchday", "home", "away",
     "home_tla", "away_tla", "kickoff_utc", "lock_utc", "status", "home_score", "away_score",
 )
+SLOT_MINUTE, SLOT_EVERY = 7, 15     # sync.yml's schedule: 7, 22, 37 and 52 minutes past the hour
+FOLLOW_EVERY = timedelta(minutes=5)
 
 
 def load_json(path: Path, default: Any = None) -> Any:
@@ -198,10 +205,69 @@ def describe(plan: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+# ---------- following a game ----------
+def game_on(fixture: dict[str, Any], at: datetime) -> bool:
+    """Kicked off by then, with no result yet. Goes by the kick-off time, as the feed can be slow to say it's live."""
+    if _STAGE.get(fixture["status"]) == 2 or fixture["status"] in _CALLED_OFF:
+        return False
+    return timedelta(0) <= at - parse_utc(fixture["kickoff_utc"]) < STUCK_AFTER
+
+
+def follow_times(started: datetime) -> list[datetime]:
+    """Every 5 minutes, up to 5 minutes after the next run is due. GitHub starts runs a few minutes late, and
+    one that's early waits for this one (see `concurrency` in sync.yml), so the two leave no gap. Counted from
+    the schedule, not from when this run started, or runs that waited would each finish later than the last."""
+    late = timedelta(minutes=(started.minute - SLOT_MINUTE) % SLOT_EVERY)
+    slot = started.replace(second=0, microsecond=0) - late
+    last = slot + timedelta(minutes=SLOT_EVERY) + FOLLOW_EVERY
+    times, at = [], slot + FOLLOW_EVERY
+    while at <= last:
+        if at > started:
+            times.append(at)
+        at += FOLLOW_EVERY
+    return times
+
+
+def follow(
+    sync: Callable[[bool], list[dict[str, Any]]], started: datetime,
+    clock: Callable[[], datetime], sleep: Callable[[float], None],
+) -> None:
+    """Sync now (`sync(True)`), then again at each of those times that has a game on. One failure waits for the
+    next try; the run only fails (which is what sends GitHub's email) if the last try did."""
+    fixtures, failed = None, None   # no fixtures until a sync works, so keep trying
+    for at in [started, *follow_times(started)]:
+        if at != started:
+            wait = (at - clock()).total_seconds()
+            if wait < 0 or not (fixtures is None or any(game_on(f, at) for f in fixtures)):
+                continue
+            print(f"Next sync at {at:%H:%M} UTC", flush=True)
+            sleep(wait)
+        try:
+            fixtures, failed = sync(at == started), None
+        except (requests.RequestException, RuntimeError, ValueError) as error:
+            print(f"::warning title=Live scores::Sync failed: {error}", flush=True)
+            failed = error
+    if failed:
+        raise failed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
+    parser.add_argument("--follow", action="store_true", help="keep syncing every 5 minutes while a game is on")
     args = parser.parse_args()
+
+    def clock() -> datetime:
+        return datetime.now(timezone.utc)
+
+    if args.follow and not args.dry_run:
+        follow(lambda first: sync_once(quiet=not first)["fixtures"], clock(), clock, time.sleep)
+    else:
+        sync_once(dry_run=args.dry_run)
+
+
+def sync_once(dry_run: bool = False, quiet: bool = False) -> dict[str, Any]:
+    """One whole sync. Returns the plan it wrote."""
 
     config = load_json(ROOT / "data" / "competition.json")
     manual_doc = load_json(ROOT / "data" / "manual_fixtures.json", {})
@@ -213,7 +279,7 @@ def main() -> None:
     manual = add_live_scores(manual, {t.upper() for t in config["tracked_tlas"]}, now)
 
     season = config["season_label"]
-    if args.dry_run:
+    if dry_run:
         existing_gws, existing_fx = {}, {}
     else:
         existing_gws = {
@@ -226,9 +292,10 @@ def main() -> None:
         }
 
     plan = plan_sync(config, pl_matches, manual, legacy, existing_gws, existing_fx, now)
-    print(describe(plan))
-    if args.dry_run:
-        return
+    if not quiet:
+        print(describe(plan))
+    if dry_run:
+        return plan
     if not plan["fixtures"]:
         raise SystemExit("No fixtures found for the tracked clubs; refusing to touch Supabase.")
 
@@ -243,7 +310,8 @@ def main() -> None:
     sb.upsert("picks", plan["picks"], "player,fixture_id,kind")
     sb.upsert("submissions", plan["submissions"], "player,gameweek_key")
     sb.upsert("app_config", [{"id": 1, "season": plan["season"], "synced_at": now.isoformat()}], "id")
-    print(f"Synced {len(plan['fixtures'])} fixtures in {len(plan['gameweeks'])} gameweeks at {now.isoformat()}")
+    print(f"Synced {len(plan['fixtures'])} fixtures in {len(plan['gameweeks'])} gameweeks at {now.isoformat()}", flush=True)
+    return plan
 
 
 if __name__ == "__main__":

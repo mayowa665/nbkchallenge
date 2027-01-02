@@ -5,13 +5,13 @@
 
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.gameweeks import build_gameweeks, deadline_for, parse_utc  # noqa: E402
-from scripts.sync import merge_manual, plan_sync  # noqa: E402
+from scripts.sync import follow, follow_times, game_on, merge_manual, plan_sync  # noqa: E402
 
 CONFIG = {
     "name": "NBK League",
@@ -246,6 +246,78 @@ class StaleFeedTests(unittest.TestCase):
         self.assertEqual(fixture(plan(matches, fx=live), "ARS", "MUN")["home_score"], 1)
         ars_mun.update(status="POSTPONED")
         self.assertEqual(fixture(plan(matches, fx=live), "ARS", "MUN")["status"], "POSTPONED")
+
+
+def at(text):
+    return parse_utc(f"2027-01-02T{text}Z")
+
+
+def game(kickoff="15:00:00", status="TIMED"):
+    return {"kickoff_utc": f"2027-01-02T{kickoff}Z", "status": status}
+
+
+class FollowTests(unittest.TestCase):
+    def run_follow(self, started, fixtures, results=()):
+        """Follow on a pretend clock. Each result is what a sync returns, or an error it raises.
+        Returns the times of the syncs after the first one."""
+        clock, synced, results = [at(started)], [], list(results)
+
+        def sleep(seconds):
+            clock[0] += timedelta(seconds=seconds)
+
+        def sync(first):
+            self.assertEqual(first, not synced)
+            synced.append(f"{clock[0]:%H:%M}")
+            clock[0] += timedelta(seconds=20)
+            result = results.pop(0) if results else fixtures
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        error = None
+        try:
+            follow(sync, clock[0], lambda: clock[0], sleep)
+        except RuntimeError as caught:
+            error = caught
+        return synced[1:], error
+
+    def test_game_on_from_kickoff_until_the_result(self):
+        self.assertFalse(game_on(game(), at("14:59:00")))
+        self.assertTrue(game_on(game(), at("15:00:00")))   # the feed may not say it's live yet
+        self.assertTrue(game_on(game(status="PAUSED"), at("15:50:00")))
+        self.assertFalse(game_on(game(status="FINISHED"), at("16:55:00")))
+        self.assertFalse(game_on(game(status="POSTPONED"), at("15:10:00")))
+        self.assertFalse(game_on(game(status="IN_PLAY"), at("21:00:00")))   # stuck feed
+
+    def test_nothing_extra_without_a_game(self):
+        self.assertEqual(self.run_follow("13:24:08", [game(), game(status="FINISHED")]), ([], None))
+
+    def test_every_five_minutes_during_a_game(self):
+        self.assertEqual(self.run_follow("15:24:08", [game()]), (["15:27", "15:32", "15:37", "15:42"], None))
+
+    def test_starts_at_kickoff_and_stops_at_the_result(self):
+        self.assertEqual(self.run_follow("14:53:20", [game()])[0], ["15:02", "15:07", "15:12"])
+        self.assertEqual(self.run_follow("16:38:10", [game()], [[game()], [game()], [game(status="FINISHED")]])[0], ["16:42", "16:47"])
+
+    def test_runs_hand_over_without_gaps_or_a_queue(self):
+        for late in range(0, 11):   # how late GitHub starts the next run
+            last = follow_times(at("15:24:08"))[-1]
+            self.assertLessEqual(at("15:37:00") + timedelta(minutes=late) - last, timedelta(minutes=5))
+        self.assertEqual(follow_times(at("15:42:40"))[-1], at("15:57:00"))   # one that had to wait still ends on time
+
+    def test_crosses_the_hour_and_midnight(self):
+        self.assertEqual([f"{t:%d %H:%M}" for t in follow_times(at("23:53:30"))], ["02 23:57", "03 00:02", "03 00:07", "03 00:12"])
+
+    def test_one_failure_waits_for_the_next_try(self):
+        down = RuntimeError("down")
+        self.assertEqual(self.run_follow("15:24:08", [game()], [[game()], down]), (["15:27", "15:32", "15:37", "15:42"], None))
+        self.assertEqual(self.run_follow("15:24:08", [game()], [[game()]] * 4 + [down]), (["15:27", "15:32", "15:37", "15:42"], down))
+
+    def test_failing_first_sync_is_tried_again(self):
+        down = RuntimeError("down")
+        self.assertEqual(self.run_follow("15:24:08", [game()], [down]), (["15:27", "15:32", "15:37", "15:42"], None))
+        self.assertEqual(self.run_follow("10:24:08", [game()], [down]), (["10:27"], None))   # no game on: done once it works
+        self.assertEqual(self.run_follow("10:24:08", [game()], [down] * 5), (["10:27", "10:32", "10:37", "10:42"], down))
 
 
 if __name__ == "__main__":

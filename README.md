@@ -59,7 +59,7 @@ BBC Sport scores (FA Cup, Carabao Cup)
         │  GitHub Action every morning: scripts/find_cups.py
         ▼
 data/manual_fixtures.json (cups) + football-data.org (PL)
-        │  GitHub Action every 15 min: scripts/sync.py
+        │  GitHub Action every 15 min (5 during games): scripts/sync.py
         ▼
 Supabase: gameweeks, fixtures (live scores), picks, submissions, players (PIN hashes)
         │  get_board / submit_picks / set_pin / my_picks RPCs
@@ -78,7 +78,7 @@ GitHub Pages (index.html + app.js + logic.js + retro.js): the table, rules, Pred
 Cup ties are found automatically. Every morning a GitHub job looks for FA Cup and Carabao Cup games
 involving the four clubs and updates `data/manual_fixtures.json` with new ties, changed kick-offs and
 final 90-minute scores. The next sync puts each tie in its gameweek. While a cup game is on, the
-15-minute sync also fetches its score, so cup scores move live like league ones. You can still add or
+sync also fetches its score, so cup scores move live like league ones. You can still add or
 correct a tie by hand (see DEPLOYMENT.md).
 
 ## Local development

@@ -3,7 +3,7 @@
 Two jobs use this file:
   * every morning, .github/workflows/cups.yml runs it to keep data/manual_fixtures.json up to
     date: new ties, changed kick-offs and final 90-minute scores. It commits the file if it changed.
-  * every 15 minutes, scripts/sync.py calls add_live_scores() so cup scores move during the game,
+  * on every sync, scripts/sync.py calls add_live_scores() so cup scores move during the game,
     just like league ones.
 
   python scripts/find_cups.py             # update data/manual_fixtures.json
